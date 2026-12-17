@@ -1,1 +1,1 @@
-{ "files": ["swiss.js", "lib-calendar.js", "lib-habits.js", "lib-now.js", "weather.js", "overview.js", "hermes.js", "quotes.js", "reminders.js"] }
+{ "files": ["swiss.js", "lib-calendar.js", "lib-habits.js", "lib-now.js", "lib-weather.js", "lib-reminders.js", "weather.js", "overview.js", "hermes.js", "quotes.js", "reminders.js", "today.js"] }
