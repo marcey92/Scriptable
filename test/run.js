@@ -439,12 +439,12 @@ async function runInner(file, opts) {
   for (const family of ["large", "medium", "accessoryInline"]) await run("overview.js", { ...widgetOpts, family });
   // ... and the list widgets must not size anything wider than the narrowest widget either
   const widest = (n) => Math.max(n.size ? n.size.width : 0, ...(n.children || []).map(widest));
-  for (const file of ["weather.js", "hermes.js", "reminders.js"])
+  for (const file of ["weather.js", "hermes.js", "reminders.js", "today.js"])
     await run(file, { ...widgetOpts, family: "medium", screen: { width: 1100, height: 800 }, expect: {
       "nothing wider than a narrow widget": ({ widget }) => widest(widget) <= 292,
     }, note: "unknown screen 1100x800" });
   // the iPhone Duo's inner screen (Scriptable reports 466 x 678) is in the tables: its widgets get their real size
-  for (const file of ["weather.js", "hermes.js", "reminders.js"])
+  for (const file of ["weather.js", "hermes.js", "reminders.js", "today.js"])
     await run(file, { ...widgetOpts, family: "medium", screen: { width: 678, height: 466 }, expect: {
       "on the Duo, rows use the widget's width but no more": ({ widget }) => widest(widget) <= 332 - 28 && widest(widget) > 263,
     }, note: "iPhone Duo" });
@@ -607,6 +607,20 @@ async function runInner(file, opts) {
   await run("reminders.js", { family: "medium", reminders: [], expect: { "empty": ({ text }) => text.includes("Nothing to do") }, note: "empty" });
   await run("reminders.js", { family: "medium", noReminders: true, expect: { "no access": ({ text }) => text.includes("allow Reminders") }, note: "no access" });
   await run("reminders.js", { family: "accessoryCircular", expect: { "counts overdue and today": ({ text }) => text === "3" }, note: "count" });
+  for (const family of ["small", "medium", "large", "accessoryInline"]) await run("today.js", { family });
+  await run("today.js", { family: "medium", expect: {
+    "a Weather sign, its hours, then a Reminders sign and its reminders, filling the 8 rows": ({ text }) => {
+      const l = text.split("\n");
+      return /^Weather\s+■\s+London$/.test(l[0]) && /^Now\s/.test(l[1]) && l.findIndex(x => /^Reminders\s+■\s+1 overdue$/.test(x)) === 3
+        && /LATE\s+\d\d\.\d\d\s+Renew passport/.test(l[4]) && l.length === 8;
+    },
+    "weather opens Weather, reminders open Reminders, as separate tap areas": ({ widget }) =>
+      !widget.url && widget.children[0].url === "weather://" && widget.children[1].url === "x-apple-reminderkit://",
+  }, note: "both" });
+  await run("today.js", { family: "medium", reminders: [], expect: {
+    "no reminders: one line for them, the rest is weather": ({ text }) => { const l = text.split("\n"); return l.length === 8 && /Nothing to do/.test(l[7]) && /^Reminders/.test(l[6]); },
+  }, note: "no reminders" });
+  await run("today.js", { inApp: true });
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);

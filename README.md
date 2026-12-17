@@ -8,9 +8,10 @@ Scriptable widgets for iOS in one fixed style, like a station departure board: e
 | `hermes.js` | What Hermes did on its own, one line each; header shows when it last ran. A failed calendar add on the phone shows as a ★ line | Small, medium, large |
 | `quotes.js` | A mock-motivational work quote, new each day; each weekday has its own | Lock Screen, small, medium |
 | `reminders.js` | What's left in Apple Reminders today: overdue, today, then undated, with each one's list. Tap to open Reminders | Small, medium, large, Lock Screen |
+| `today.js` | Weather and today's reminders in one widget: a Weather sign with the next hours, then a Reminders sign with what's left to do (up to 4; the weather gets the rest). Tap the weather for Weather, the reminders for Reminders | Medium (small, large) |
 | `overview.js` | Habits, calendar and Inbox set like a timetable on a 15 pt grid: a day ruler over 13 days of habits, then day / time / what for as many events as fit (up to a month ahead) and the Inbox (at most 5). Tap a habit's boxes to tick today, its name to fix earlier days, the date to refresh, the Calendar sign to choose calendars | Large |
 | `swiss.js` | The shared style. Not a widget; the others load it | |
-| `lib-calendar.js`, `lib-habits.js`, `lib-now.js` | The calendar, habit and Inbox logic, shared by `overview.js` and `hermes.js`. Not widgets | |
+| `lib-calendar.js`, `lib-habits.js`, `lib-now.js`, `lib-weather.js`, `lib-reminders.js` | The calendar, habit, Inbox, weather and reminders logic, shared by the widgets that show them. Not widgets | |
 | `update.js` | Pulls the latest scripts from this repo | Run in the app |
 
 ## The style lives in one file
