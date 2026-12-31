@@ -1,8 +1,11 @@
-// lib-habits.js: the habits for overview.js: storage, ticking, menus and the habit band. Not a widget by itself.
-// Edit HABITS here.
+// lib-habits.js: the habits for overview.js and tracker.js: storage, ticking, menus and the habit band.
+// Not a widget by itself. Edit HABITS here.
 const S = importModule("swiss");
 
+// every habit tracked: the tracker widget and the tick menus show them all
 const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
+// the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
+const OVERVIEW_HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
 
 // ---- storage: a JSON file in Scriptable's folder ----
 let fm, cloud = true;
@@ -108,7 +111,8 @@ async function habitDays(data, h) {
 // On a screen missing from S.WIDGET_W the width falls back to the narrowest, where 13 days don't fit
 // (an iPhone Duo's inner screen drew "Invalid canvas size: -22 by 15"): show fewer days, keep the count.
 const GRID_DAYS = 13, GRID_BOX = 12, COUNT_MIN = S.M;   // a mini (300 pt) leaves exactly 15 pt: still 13 days
-function drawGrid(w, W, data, runURL) {
+// `habits`: which rows to draw (the overview's selection unless given)
+function drawGrid(w, W, data, runURL, habits = overviewHabits()) {
   const nDays = Math.max(1, Math.min(GRID_DAYS, Math.floor((W - S.G.KEY - COUNT_MIN) / S.M)));
   const days = lastDays(nDays);
   const countW = W - S.G.KEY - nDays * S.M;
@@ -135,7 +139,7 @@ function drawGrid(w, W, data, runURL) {
   img.imageSize = new Size(nDays * S.M, S.M);
   S.gCell(ruler, { text: "", w: countW }, S.M);
 
-  for (const h of HABITS) {
+  for (const h of habits) {
     const row = w.addStack(); row.size = new Size(W, S.M); row.centerAlignContent(); row.spacing = 0;
     // two tap areas side by side, never nested (on the phone a link on the row beat the one on the name):
     // the name lists the habit's days to fix earlier ones; the boxes and count tick today
@@ -158,4 +162,6 @@ function drawGrid(w, W, data, runURL) {
   }
 }
 
-module.exports = { drawGrid, HABITS, load, toggle, menu, habitDays };
+const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
+
+module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays };

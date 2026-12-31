@@ -10,6 +10,7 @@ Scriptable widgets for iOS in one fixed style, like a station departure board: e
 | `reminders.js` | What's left in Apple Reminders today: overdue, today, then undated, with each one's list. Tap to open Reminders | Small, medium, large, Lock Screen |
 | `today.js` | Weather and today's reminders in one widget: a Weather sign with the next hours, then a Reminders sign with what's left to do (up to 4; the weather gets the rest). Tap the weather for Weather, the reminders for Reminders | Medium (small, large) |
 | `overview.js` | Habits, calendar and Inbox set like a timetable on a 15 pt grid: a day ruler over 13 days of habits, then day / time / what for as many events as fit (up to a month ahead) and the Inbox (at most 5). Tap a habit's boxes to tick today, its name to fix earlier days, the date to refresh, the Calendar sign to choose calendars | Large |
+| `tracker.js` | Every habit, set like the overview's habit band: the date and 13 days of boxes, one row per habit with its count (medium fits 7 habits, large 20). Taps work as on the overview | Large (medium) |
 | `swiss.js` | The shared style. Not a widget; the others load it | |
 | `lib-calendar.js`, `lib-habits.js`, `lib-now.js`, `lib-weather.js`, `lib-reminders.js` | The calendar, habit, Inbox, weather and reminders logic, shared by the widgets that show them. Not widgets | |
 | `update.js` | Pulls the latest scripts from this repo | Run in the app |
@@ -25,7 +26,7 @@ Every widget starts with `importModule("swiss")`. Colours, type, margins, the gr
 3. Add a Scriptable widget to the Home Screen or Lock Screen and pick the script.
 4. Scriptable 1.8 has no "When Interacting" setting: taps on a widget either follow a link the script sets (opening Scriptable, Calendar or Mail) or, for the overview's date row, redraw the widget in place.
 
-The habit list is `HABITS` at the top of `lib-habits.js`; the overview follows it.
+The habit list is `HABITS` at the top of `lib-habits.js`: the tracker widget and the tick menus show all of them. The overview shows only the ones in `OVERVIEW_HABITS` (just below it), so adding habits doesn't push its calendar and Inbox down. Add a habit to `HABITS` to track it; add it to `OVERVIEW_HABITS` too if it should be on the overview.
 
 Missed a day? Tap the habit's **name** on the overview. A list opens with that habit's last two weeks (Today, Yesterday, Wed 21.10, …), ✓ on the ticked ones; tap a day to tick or untick it, then Done. Tapping the boxes still ticks today. Habits turn over to a new day at 4am, so a tick at 1am counts for the evening before.
 

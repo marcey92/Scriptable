@@ -238,11 +238,12 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [new Date().toISOString().slice(0, 10)] });
   }
   {
-    // menu → "Earlier days…" (after the 4 habits) → the day before yesterday → tick Meditate → back out
+    // menu → "Earlier days…" (after the habits) → the day before yesterday → tick Meditate → back out
+    const nHabits = fs.readFileSync(path.join(root, "lib-habits.js"), "utf8").match(/^const HABITS = \[(.*)\];/m)[1].split(",").length;
     const d = new Date(Date.now() - 4 * 3600 * 1000); d.setDate(d.getDate() - 2);
     const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const saved = files["/docs/habit-grid.json"];
-    await run("overview.js", { inApp: true, query: { menu: "1" }, sheets: [4, 1, 2], note: "tick an earlier day", expect: {
+    await run("overview.js", { inApp: true, query: { menu: "1" }, sheets: [nHabits, 1, 2], note: "tick an earlier day", expect: {
       "Meditate is ticked for two days ago, and nothing else changes": ({ files }) => {
         const data = JSON.parse(files["/docs/habit-grid.json"]);
         return JSON.stringify(data.Meditate) === JSON.stringify([...(JSON.parse(saved).Meditate || []), k]) && JSON.stringify(data.Anki) === JSON.stringify(JSON.parse(saved).Anki);
@@ -621,6 +622,22 @@ async function runInner(file, opts) {
     "no reminders: one line for them, the rest is weather": ({ text }) => { const l = text.split("\n"); return l.length === 8 && /Nothing to do/.test(l[7]) && /^Reminders/.test(l[6]); },
   }, note: "no reminders" });
   await run("today.js", { inApp: true });
+  for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
+  await run("tracker.js", { family: "large", expect: {
+    "the date sign and initials, then one row per habit with its count": ({ text }) => { const l = text.split("\n"); return /^[A-Z][a-z]{2} \d\d\.\d\d\s/.test(l[0]) && /^Anki\s/.test(l[1]) && /^Gratitude\s/.test(l[4]); },
+    "a habit's name fixes earlier days, its boxes tick today": ({ widget }) => {
+      const all = n => [n, ...(n.children || []).flatMap(all)];
+      const urls = all(widget).filter(n => n.url).map(n => n.url);
+      return urls.some(u => u.endsWith("?days=Anki")) && urls.some(u => u.endsWith("?habit=Anki"));
+    },
+  }, note: "all habits" });
+  {
+    const before = files["/docs/habit-grid.json"];
+    await run("tracker.js", { inApp: true, query: { habit: "Gratitude" }, expect: {
+      "tapping a habit's boxes ticks it today": ({ files }) => (JSON.parse(files["/docs/habit-grid.json"]).Gratitude || []).length !== (JSON.parse(before || "{}").Gratitude || []).length,
+    }, note: "one-tap" });
+    files["/docs/habit-grid.json"] = before;
+  }
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);
