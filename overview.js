@@ -28,7 +28,7 @@ function build(cal, habits, now) {
   }
 
   // rows: 5 for the habit band, 1 for each section row, the rest shared by the calendar and Inbox
-  const shared = g.rows - (1 + H.HABITS.length) - 2;
+  const shared = g.rows - (1 + H.overviewHabits().length) - 2;
   const calRows = C.timetableRows(cal);
   const inN = Math.max(1, Math.min(INBOX_MAX, N.items(now).length));
   const calN = Math.max(1, Math.min(calRows.length || 1, shared - inN));
