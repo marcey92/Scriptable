@@ -30,6 +30,8 @@ Every widget starts with `importModule("swiss")`. Colours, type, margins, the gr
 
 The habit list is `HABITS` at the top of `lib-habits.js`: the tracker widget and the tick menus show all of them. The overview shows only the ones in `OVERVIEW_HABITS` (just below it), so adding habits doesn't push its calendar and Inbox down. Add a habit to `HABITS` to track it; add it to `OVERVIEW_HABITS` too if it should be on the overview.
 
+A habit in `DOSES` (just below `HABITS`; Vyvanse, in mg) also records a dose. Ticking it, from the widgets, the menus or the history, asks how much: the usual doses, the last one you took first, or **Other…** to type one. Tapping it again changes the dose or marks it **Not taken**. The tracker shows the latest dose after the count ("12 days · 30 mg") and the menus show it after the name ("✓ Vyvanse 30 mg"). Doses are saved in `habit-grid.json` with the ticks.
+
 Missed a day? Tap the habit's **name** on the overview. A list opens with that habit's last two weeks (Today, Yesterday, Wed 21.10, …), ✓ on the ticked ones; tap a day to tick or untick it, then Done. Tapping the boxes still ticks today. Habits turn over to a new day at 4am, so a tick at 1am counts for the evening before.
 
 Ticking in place (without Scriptable opening) isn't possible yet: Scriptable 1.8's buttons and toggles never tell the script what was tapped (`args.widgetAction` is always null), so the only tap that works inside the widget is a refresh.

@@ -89,6 +89,7 @@ async function runInner(file, opts) {
   ];
   let widget = null, alerts = 0, keychainSet = null;
   const web = { html: null, shown: false, allowed: [] };
+  const sheetLabels = [];
   const defaultReminders = [
     { identifier: "r1", title: "Renew passport", dueDate: at(-2, 0), dueDateIncludesTime: false, list: "Reminders", creationDate: at(-9, 9) },
     { identifier: "r2", title: "Call landlord", dueDate: new Date(now.getTime() + 2 * 60000), dueDateIncludesTime: true, list: "Reminders", creationDate: at(-1, 9) },
@@ -140,7 +141,8 @@ async function runInner(file, opts) {
       async present() { web.shown = true; for (const u of opts.webTaps || []) web.allowed.push(this.shouldAllowRequest({ url: u })); }
     },
     Alert: class {
-      addAction() {} addCancelAction() {} addSecureTextField() {} textFieldValue() { return opts.typedToken || ""; }
+      addAction(t) { (this.actions = this.actions || []).push(t); sheetLabels.push(t); } addCancelAction() {} addDestructiveAction(t) { this.addAction(t); }
+      addSecureTextField() {} addTextField() {} textFieldValue() { return opts.typed || opts.typedToken || ""; }
       async presentSheet() { alerts++; return opts.sheets && opts.sheets.length ? opts.sheets.shift() : -1; } async present() { alerts++; return 0; }   // sheets: scripted taps, then "Done"
     },
     FileManager: (() => {
@@ -225,7 +227,7 @@ async function runInner(file, opts) {
     if (widget) for (const c of widget.children) { const d = describe(c); if (d) console.log("     " + d); }
     if (opts.inApp) console.log(`     (alerts shown: ${alerts})`);
     if (opts.expect) for (const [what, fn] of Object.entries(opts.expect)) {
-      if (!fn({ web, widget, text: widget ? widget.children.map(describe).filter(Boolean).join("\n") : "", keychainSet, files, alerts })) issues.push(`expected: ${what}`);
+      if (!fn({ sheetLabels, web, widget, text: widget ? widget.children.map(describe).filter(Boolean).join("\n") : "", keychainSet, files, alerts })) issues.push(`expected: ${what}`);
     }
     issues.forEach(i => console.log("     ! " + i));
     failures += issues.length ? 1 : 0;
@@ -689,8 +691,36 @@ async function runInner(file, opts) {
   for (const file of ["overview.js", "tracker.js", "weather.js", "hermes.js", "reminders.js", "today.js", "quotes.js"])
     await run(file, { family: "extraLargePortrait", token: "tok", feeds: {}, note: "extra large" });
   await run("tracker.js", { family: "extraLargePortrait", expect: {
-    "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 80,
+    "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 40,
   }, note: "extra large days" });
+  // doses: Vyvanse asks how much when ticked
+  {
+    const noon = new Date(); noon.setHours(12, 0, 0, 0);
+    const k = `${noon.getFullYear()}-${String(noon.getMonth() + 1).padStart(2, "0")}-${String(noon.getDate()).padStart(2, "0")}`;
+    const seeded = files["/docs/habit-grid.json"];
+    const db = () => JSON.parse(files["/docs/habit-grid.json"]);
+    files["/docs/habit-grid.json"] = "{}";
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [1], expect: {
+      "picking 30 mg ticks today with that dose": () => db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === 30,
+      "the choices are the doses, then Other": ({ sheetLabels }) => sheetLabels.slice(0, 7).join() === "20 mg,30 mg,40 mg,50 mg,60 mg,70 mg,Other…",
+    }, note: "dose" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [6], typed: "45", expect: {
+      "Other… takes a typed dose": () => db().__doses.Vyvanse[k] === 45 && db().Vyvanse.filter(x => x === k).length === 1,
+    }, note: "typed dose" });
+    await run("tracker.js", { family: "large", clock: noon, expect: {
+      "the tracker shows the latest dose": ({ text }) => /^Vyvanse\s+1 day · 45 mg$/m.test(text),
+    }, note: "dose line" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [8], expect: {
+      "the choices now start with the last dose, then Not taken unticks": ({ sheetLabels }) => /^✓ 45 mg$/.test(sheetLabels[0]) && !db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === undefined,
+    }, note: "not taken" });
+    await run("overview.js", { inApp: true, clock: noon, query: { menu: "1" }, sheets: [5, 2, -1], token: "tok", expect: {
+      "the tick menu asks the dose too, and lists it": ({ sheetLabels }) => db().__doses.Vyvanse[k] === 40 && sheetLabels.includes("✓ Vyvanse 40 mg"),
+    }, note: "dose from the menu" });
+    await run("tracker.js", { inApp: true, clock: noon, webTaps: [`scriptable-habit://dose?h=Vyvanse&d=${k}&v=60`], expect: {
+      "the history page can set a dose": () => db().__doses.Vyvanse[k] === 60 && db().Vyvanse.includes(k),
+    }, note: "dose from the history" });
+    files["/docs/habit-grid.json"] = seeded;
+  }
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);

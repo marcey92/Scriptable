@@ -3,7 +3,9 @@
 const S = importModule("swiss");
 
 // every habit tracked: the tracker widget and the tick menus show them all
-const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise"];
+const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse"];
+// habits that also record a dose: ticking one asks how much (the choices, or "Other…" to type it)
+const DOSES = { Vyvanse: { unit: "mg", options: [20, 30, 40, 50, 60, 70] } };
 // the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
 const OVERVIEW_HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
 
@@ -45,6 +47,61 @@ function toggle(data, h, d = habitNow()) {
 }
 function isDone(data, h, d) { return (data[h] || []).includes(key(d)); }
 
+// ---- doses: kept beside the ticks, in data.__doses[habit][day] (a dose always comes with a tick) ----
+const hasDose = h => !!DOSES[h];
+function doseOn(data, h, d) { const v = ((data.__doses || {})[h] || {})[key(d)]; return v === undefined ? null : v; }
+// the last dose recorded before or on `d`, for "same as last time"
+function lastDose(data, h, d = habitNow()) {
+  const m = (data.__doses || {})[h] || {}, k = key(d);
+  const past = Object.keys(m).filter(x => x <= k).sort();
+  return past.length ? m[past[past.length - 1]] : null;
+}
+// set a day's dose (ticking it), or `null` to untick it
+function setDose(data, h, d, v) {
+  const k = key(d), list = (data[h] || []).filter(x => x !== k);
+  data.__doses = data.__doses || {}; data.__doses[h] = data.__doses[h] || {};
+  if (v === null) delete data.__doses[h][k];
+  else { data.__doses[h][k] = v; list.push(k); }
+  data[h] = list;
+  save(data);
+}
+const doseText = (h, v) => `${v} ${DOSES[h].unit}`;
+// a habit's label in the menus: "✓ Vyvanse 30 mg"
+function label(data, h, d, text = h) {
+  if (!isDone(data, h, d)) return text;
+  const v = hasDose(h) ? doseOn(data, h, d) : null;
+  return `✓ ${text}${v !== null ? " " + doseText(h, v) : ""}`;
+}
+
+// tick or untick a habit on a day; a habit with a dose asks how much
+async function tap(data, h, d = habitNow()) {
+  if (!hasDose(h)) return toggle(data, h, d);
+  const cfg = DOSES[h], now = doseOn(data, h, d), last = lastDose(data, h, d);
+  const a = new Alert();
+  a.title = `${h}, ${key(d) === key(habitNow()) ? "today" : S.dateLabel(d)}`;
+  a.message = now !== null ? `Taken: ${doseText(h, now)}` : "How much?";
+  const opts = cfg.options.slice();
+  if (last !== null && !opts.includes(last)) opts.unshift(last);
+  opts.forEach(v => a.addAction((v === now ? "✓ " : "") + doseText(h, v) + (v === last && now === null ? " (last)" : "")));
+  a.addAction("Other…");
+  if (now !== null) a.addDestructiveAction("Not taken");
+  a.addCancelAction("Cancel");
+  const i = await a.presentSheet();
+  if (i === -1) return;
+  if (i < opts.length) return setDose(data, h, d, opts[i]);
+  if (i === opts.length) {
+    const t = new Alert();
+    t.title = `${h}: dose in ${cfg.unit}`;
+    t.addTextField(cfg.unit, now !== null ? String(now) : last !== null ? String(last) : "");
+    t.addAction("Save"); t.addCancelAction("Cancel");
+    if (await t.present() === -1) return;
+    const v = parseFloat(String(t.textFieldValue(0)).replace(",", "."));
+    if (v > 0) setDose(data, h, d, v);
+    return;
+  }
+  setDose(data, h, d, null);   // "Not taken"
+}
+
 // ---- tick-off menu (tap the header, or run the script in the app) ----
 // `extras`: further lines under the habits, [{ label, run }] (the overview adds "Calendars…")
 const EARLIER_DAYS = 13;   // how far back "Earlier days…" reaches (the overview's grid shows 13 days)
@@ -58,13 +115,13 @@ async function dayMenu(data, d, title, extras = [], cancel = "Back") {
   while (true) {
     const a = new Alert();
     a.title = title;
-    for (const h of HABITS) a.addAction((isDone(data, h, d) ? "✓ " : "") + h);
+    for (const h of HABITS) a.addAction(label(data, h, d));
     for (const x of extras) a.addAction(x.label);
     a.addCancelAction(cancel);
     const i = await a.presentSheet();
     if (i === -1) break;
     if (i >= HABITS.length) { await extras[i - HABITS.length].run(); continue; }
-    toggle(data, HABITS[i], d);
+    await tap(data, HABITS[i], d);
   }
 }
 
@@ -94,13 +151,13 @@ async function habitDays(data, h) {
     a.title = h;
     a.message = "Tap a day to tick or untick it";
     days.forEach((d, i) => {
-      const label = i === 0 ? "Today" : i === 1 ? `Yesterday ${S.dayMonth(d)}` : S.dateLabel(d);
-      a.addAction((isDone(data, h, d) ? "✓ " : "") + label);
+      const text = i === 0 ? "Today" : i === 1 ? `Yesterday ${S.dayMonth(d)}` : S.dateLabel(d);
+      a.addAction(label(data, h, d, text));
     });
     a.addCancelAction("Done");
     const i = await a.presentSheet();
     if (i === -1) break;
-    toggle(data, h, days[i]);
+    await tap(data, h, days[i]);
   }
 }
 
@@ -174,7 +231,9 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null)
 // `focus`: a habit to scroll to (a habit widget opens the page there).
 const HISTORY_MONTHS_MIN = 3;   // months shown even for a habit with no ticks yet
 function historyHTML(data, habits = HABITS, today = key(habitNow()), focus = null) {
-  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN, focus })
+  const doses = Object.fromEntries(habits.filter(hasDose).map(h => [h, (data.__doses || {})[h] || {}]));
+  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN, focus,
+    doses, doseCfg: Object.fromEntries(habits.filter(hasDose).map(h => [h, DOSES[h]])) })
     .replace(/</g, "\\u003c");
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -202,6 +261,12 @@ body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue",
 .ruler .days span { white-space: nowrap; overflow: visible; }
 .weeks .ruler .days span { text-align: center; font-size: 12px; }
 .note { margin-top: 28px; font-size: 13px; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 2px solid var(--fg);
+  padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); }
+.sheet p { font-weight: 600; margin-bottom: 10px; }
+.sheet div { display: flex; flex-wrap: wrap; gap: 8px; }
+.sheet button { font: inherit; color: var(--fg); background: none; border: 1px solid var(--fg); padding: 8px 12px; }
+.sheet button.on { background: var(--fg); color: var(--bg); }
 </style></head><body><div class="tabs" id="tabs"></div><div id="page"></div>
 <script>
 const P = ${payload};
@@ -267,12 +332,35 @@ function render() {
   document.getElementById("page").innerHTML = ({ Habits: habitsView, Months: monthsView, Weeks: weeksView })[view]()
     + '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
 }
+const doses = P.doses;
+let sheet = null;   // the dose picker, for a habit with a dose
+function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
+function pickDose(h, d) {
+  closeSheet();
+  const cfg = P.doseCfg[h], now = (doses[h] || {})[d];
+  sheet = document.createElement("div"); sheet.className = "sheet";
+  const when = new Date(d + "T12:00:00");
+  sheet.innerHTML = "<p>" + esc(h) + ", " + when.getDate() + " " + MON[when.getMonth()] + (now !== undefined ? ": " + now + " " + cfg.unit : "") + "</p><div>"
+    + cfg.options.map(v => '<button data-dose="' + v + '" class="' + (v === now ? "on" : "") + '">' + v + " " + cfg.unit + "</button>").join("")
+    + (now !== undefined ? '<button data-dose="0">Not taken</button>' : "") + '<button data-dose="">Cancel</button></div>';
+  sheet.dataset.h = h; sheet.dataset.d = d;
+  document.body.appendChild(sheet);
+}
+function setDose(h, d, v) {
+  const set = sets[h]; doses[h] = doses[h] || {};
+  if (v) { doses[h][d] = v; set.add(d); } else { delete doses[h][d]; set.delete(d); }
+  const y = scrollY; render(); scrollTo(0, y);
+  location.href = "scriptable-habit://dose?h=" + encodeURIComponent(h) + "&d=" + d + "&v=" + (v || 0);
+}
 document.addEventListener("click", e => {
+  const db = e.target.closest("button[data-dose]");
+  if (db) { const h = sheet.dataset.h, d = sheet.dataset.d, v = db.dataset.dose; closeSheet(); if (v !== "") setDose(h, d, +v); return; }
   const b = e.target.closest("button[data-view]");
   if (b) { view = localStorage.view = b.dataset.view; render(); scrollTo(0, 0); return; }
   const a = e.target.closest("a[data-d]"); if (!a) return;
   e.preventDefault();
   const h = a.dataset.h, d = a.dataset.d, set = sets[h];
+  if (P.doseCfg[h]) { pickDose(h, d); return; }
   set.has(d) ? set.delete(d) : set.add(d);
   const y = scrollY; render(); scrollTo(0, y);
   location.href = "scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d;
@@ -306,7 +394,10 @@ function drawLog(w, g, data, habits, runURL) {
   const boxesW = perLine * S.M;
   shown.forEach((h, j) => {
     const done = days.filter(d => isDone(data, h, d)).length;
-    S.gRow(w, W, [{ text: h, font: S.F.key }, { text: `${done} day${done === 1 ? "" : "s"}`, w: 60, right: true }])
+    // a habit with a dose adds the latest one: "12 days · 30 mg"
+    const last = hasDose(h) ? lastDose(data, h) : null;
+    const right = `${done} day${done === 1 ? "" : "s"}` + (last !== null ? ` · ${doseText(h, last)}` : "");
+    S.gRow(w, W, [{ text: h, font: S.F.key }, { text: right, w: Math.ceil(right.length * 6.4) + 12, right: true }])
       .url = `${runURL}?days=${encodeURIComponent(h)}`;
     const ctx = new DrawContext();
     ctx.size = new Size(boxesW, lines * S.M); ctx.opaque = false; ctx.respectScreenScale = true;
@@ -329,6 +420,12 @@ const habitsNamed = t => String(t || "").split(",").map(habitNamed).filter((h, i
 
 // the toggle link from the page → tick or untick that day; anything else loads as normal
 function historyRequest(data, url) {
+  const dm = /^scriptable-habit:\/\/dose\?h=([^&]*)&d=(\d{4})-(\d\d)-(\d\d)&v=([\d.]+)$/.exec(url || "");
+  if (dm) {
+    const h = decodeURIComponent(dm[1]), v = parseFloat(dm[5]);
+    if (hasDose(h)) setDose(data, h, new Date(+dm[2], +dm[3] - 1, +dm[4], 12), v > 0 ? v : null);
+    return false;
+  }
   const m = /^scriptable-habit:\/\/toggle\?h=([^&]*)&d=(\d{4})-(\d\d)-(\d\d)$/.exec(url || "");
   if (!m) return true;
   const h = decodeURIComponent(m[1]);
@@ -345,4 +442,4 @@ async function showHistory(data, focus = null) {
 
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
 
-module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawLog, habitNamed, habitsNamed };
+module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawLog, habitNamed, habitsNamed, tap, doseOn, DOSES };

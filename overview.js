@@ -53,7 +53,7 @@ function build(cal, habits, now) {
 const query = args.queryParameters || {};
 const tapped = query.habit;
 if (!config.runsInWidget && tapped && H.HABITS.includes(tapped)) {
-  H.toggle(await H.load(), tapped);     // one-tap from a habit row
+  await H.tap(await H.load(), tapped);  // one-tap from a habit row (a habit with a dose asks how much)
   try { App.close(); } catch (e) {}     // drop back to the Home Screen
 } else if (!config.runsInWidget && query.days && H.HABITS.includes(query.days)) {
   await H.habitDays(await H.load(), query.days);   // tapped a habit's name: fix earlier days

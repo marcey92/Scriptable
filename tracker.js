@@ -27,7 +27,7 @@ const query = args.queryParameters || {};
 if (!config.runsInWidget && query.history) {
   await H.showHistory(await H.load());   // tapped the header
 } else if (!config.runsInWidget && query.habit && H.HABITS.includes(query.habit)) {
-  H.toggle(await H.load(), query.habit);   // tapped a habit's boxes: tick today
+  await H.tap(await H.load(), query.habit);   // tapped a habit's boxes: tick today (a dose habit asks how much)
   try { App.close(); } catch (e) {}
 } else if (!config.runsInWidget && query.days && H.HABITS.includes(query.days)) {
   await H.habitDays(await H.load(), query.days);   // tapped a habit's name: fix earlier days
