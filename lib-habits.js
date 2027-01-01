@@ -506,6 +506,89 @@ async function showHistory(data, focus = null) {   // view only: nothing from th
   await wv.present(true);
 }
 
+// ---- the Lock Screen (habit-grid.js and tracker.js): the overview's habits, or the Parameter's ----
+const LOCK_H = 66;   // usable height of the rectangular Lock Screen slot
+const LOCK_GAP = 2;  // space between boxes
+function buildLock(family, data, habits) {
+  const today = habitNow();
+  if (family === "accessoryInline") {
+    const done = habits.filter(h => isDone(data, h, today)).length;
+    return S.refresh(S.lockInline(`Habits ${done}/${habits.length}`));
+  }
+  const w = S.lockWidget();
+  if (family === "accessoryCircular") {   // today only: a box per habit, stacked
+    const size = Math.max(6, Math.min(12, Math.floor(44 / habits.length) - 3));
+    w.addSpacer();
+    habits.forEach((h, i) => {
+      if (i > 0) w.addSpacer(3);
+      const row = w.addStack(); row.addSpacer(); S.box(row, size, isDone(data, h, today), true); row.addSpacer();
+    });
+    w.addSpacer();
+    return S.refresh(w);
+  }
+  // rectangular: a title and rule, then a row of recent days per habit, today last
+  const n = habits.length, rowGap = 3;
+  const box = Math.max(5, Math.min(12, Math.floor((LOCK_H - 22 - (n - 1) * rowGap) / n)));
+  const count = Math.max(1, Math.floor((S.LOCK_W + LOCK_GAP) / (box + LOCK_GAP)));
+  const days = lastDays(count);
+  S.lockHeader(w, count * (box + LOCK_GAP) - LOCK_GAP, "Habits");
+  habits.forEach((h, i) => {
+    if (i > 0) w.addSpacer(rowGap);
+    const row = w.addStack(); row.centerAlignContent();
+    days.forEach((d, j) => { if (j > 0) row.addSpacer(LOCK_GAP); S.box(row, box, isDone(data, h, d), true); });
+    row.addSpacer();
+  });
+  w.addSpacer();
+  return S.refresh(w);
+}
+
+// ---- the tracker (tracker.js, and habit-grid.js under its old name) ----
+// "Tracker": every habit's recent days, filling the widget (drawLog in lib-habits.js): each habit's name and
+// how many of the days shown it was done, then the overview's boxes across the whole width, oldest first,
+// today last, as many lines as the height allows (large: 4 habits get 80 days each).
+// Put habit names in the widget's Parameter (Edit Widget), comma-separated ("Anki, Meditate"), to choose
+// which and in what order; empty = every habit in HABITS.
+// Taps: a habit's boxes tick today, its name fixes earlier days, the rest of the widget opens the history
+// (running the script in the app opens it too: every habit back to its first tick).
+// Lock Screen: the overview's habits (or the Parameter's) as rows of recent days, today's boxes, or "Habits 2/4".
+function buildTracker(data) {
+  const w = S.widget();
+  const g = S.grid();
+  const named = habitsNamed(args.widgetParameter);
+  if (args.widgetParameter && !named.length) {
+    S.gRow(w, g.W, [{ text: `No habit called ${args.widgetParameter}` }]);
+    return S.finish(w);
+  }
+  const run = URLScheme.forRunningScript();
+  w.url = `${run}?history=1`;   // the widget's edges open the history
+  drawLog(w, g, data, named.length ? named : HABITS, run);
+  return S.finish(w);
+}
+
+async function runTracker() {
+  const query = args.queryParameters || {};
+  if (!config.runsInWidget && query.history) {
+    await showHistory(await load());   // tapped the header
+  } else if (!config.runsInWidget && query.habit && HABITS.includes(query.habit)) {
+    await tap(await load(), query.habit);   // tapped a habit's boxes: tick today (a dose habit asks how much)
+    try { App.close(); } catch (e) {}
+  } else if (!config.runsInWidget && query.days && HABITS.includes(query.days)) {
+    await habitDays(await load(), query.days);   // tapped a habit's name: fix earlier days
+    try { App.close(); } catch (e) {}
+  } else if (!config.runsInWidget && !query.preview) {
+    await showHistory(await load());   // ran the script in the app
+  } else {
+    const data = await load();
+    const family = config.widgetFamily;
+    const named = habitsNamed(args.widgetParameter);
+    // the Lock Screen: the Parameter's habits, or the overview's (nine don't fit)
+    const widget = family && family.startsWith("accessory") ? buildLock(family, data, named.length ? named : overviewHabits()) : buildTracker(data);
+    if (config.runsInWidget) Script.setWidget(widget);
+    else await widget.presentLarge();   // ?preview=1: the widget itself, inside the app
+  }
+  Script.complete();
+}
+
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
 
-module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawLog, habitNamed, habitsNamed, tap, doseOn, DOSES };
+module.exports = { runTracker, buildLock, drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawLog, habitNamed, habitsNamed, tap, doseOn, DOSES };
