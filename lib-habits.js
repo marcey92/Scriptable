@@ -258,9 +258,8 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null)
 //         26 27 28 29 30 31  1  2
 //          S  S  M  T  W  T  F  S
 //   Anki   ■  □  ■  ■  □  ■  ■  □
-// A filled square = done; an amount habit shows its number (Vyvanse 30 mg: 3). Tap a square to tick or
-// untick it; an amount habit asks how much. The squares are buttons (iOS only sends taps to elements it
-// counts as clickable), and taps go back to the script through an outbox it collects (see showHistory).
+// A filled square = done; an amount habit shows its number (Vyvanse 30 mg: 3). View only: nothing on the
+// page changes a tick (so nothing gets changed by accident); tick from the widgets.
 // If the page's script fails, the error shows at the top.
 // `focus`: a habit to scroll into view.
 const HISTORY_DAYS_MIN = 30;   // days shown even with few ticks
@@ -290,18 +289,12 @@ body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue",
 .wd .c { font-size: 12px; height: 18px; margin-bottom: 8px; }
 .dn .c.today span { border-bottom: 2px solid var(--fg); }
 .h { height: 32px; }
-button.box { width: 22px; height: 22px; border: 0; border-radius: 0; background: var(--empty); color: var(--bg); cursor: pointer;
-  font: 700 12px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; -webkit-appearance: none; }
-button.box.on { background: var(--fg); }
+.box { width: 22px; height: 22px; background: var(--empty); color: var(--bg);
+  font: 700 12px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; }
+.box.on { background: var(--fg); }
 .note { margin: 20px 16px 0; font-size: 13px; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--bg); border-top: 2px solid var(--fg);
-  padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); }
-.sheet p { font-weight: 600; margin-bottom: 10px; }
-.sheet div { display: flex; flex-wrap: wrap; gap: 8px; }
-.sheet button { font: inherit; color: var(--fg); background: none; border: 1px solid var(--fg); border-radius: 0; padding: 8px 12px; cursor: pointer; -webkit-appearance: none; }
-.sheet button.on { background: var(--fg); color: var(--bg); }
 </style></head><body><div id="err"></div><div class="wrap" id="wrap"></div>
-<p class="note">Tap a square to tick or untick that day. The day turns over at 4am.</p>
+<p class="note">The day turns over at 4am.</p>
 <script>
 window.onerror = (m, src, line) => { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = "Error: " + m + " (line " + line + ")"; };
 const P = ${payload};
@@ -314,11 +307,6 @@ const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.get
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const amount = (cfg, v) => v + " " + cfg.unit + (cfg.plural && v !== 1 ? "s" : "");
 const T = new Date(P.today + "T12:00:00");
-// taps go back to the script through an outbox it collects (see showHistory), not by opening links
-const outbox = []; let waiter = null;
-function send(url) { outbox.push(url); flush(); }
-function flush() { if (waiter && outbox.length) { const w = waiter; waiter = null; w(JSON.stringify(outbox.splice(0))); } }
-window.__next = cb => { waiter = cb; flush(); };
 // the days: from the first tick of any habit (at least P.min days back) to today, oldest first
 const firstKey = P.habits.flatMap(h => P.data[h]).filter(k => k <= P.today).sort()[0];
 const days = [];
@@ -333,8 +321,7 @@ function number(h, k) {
 }
 function box(h, d) {
   const k = ymd(d);
-  return '<div class="c"><button type="button" class="box' + (sets[h].has(k) ? " on" : "") + '" data-h="' + esc(h) + '" data-d="' + k
-    + '" onclick="tap(this)">' + number(h, k) + "</button></div>";
+  return '<div class="c"><div class="box' + (sets[h].has(k) ? " on" : "") + '">' + number(h, k) + "</div></div>";
 }
 function render() {
   const runs = [];
@@ -346,33 +333,6 @@ function render() {
   document.getElementById("wrap").innerHTML = html;
 }
 function redraw() { const w = document.getElementById("wrap"), x = w.scrollLeft, y = scrollY; render(); w.scrollLeft = x; scrollTo(0, y); }
-let sheet = null;   // the amount picker, for a habit with an amount
-function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
-function pickDose(h, d) {
-  closeSheet();
-  const cfg = P.doseCfg[h], now = (doses[h] || {})[d], when = new Date(d + "T12:00:00");
-  sheet = document.createElement("div"); sheet.className = "sheet";
-  sheet.innerHTML = "<p>" + esc(h) + ", " + when.getDate() + " " + MON[when.getMonth()] + (now !== undefined ? ": " + amount(cfg, now) : "") + "</p><div>"
-    + cfg.options.map(v => '<button type="button" onclick="chose(' + v + ')" class="' + (v === now ? "on" : "") + '">' + amount(cfg, v) + "</button>").join("")
-    + (now !== undefined ? '<button type="button" onclick="chose(0)">Not taken</button>' : "") + '<button type="button" onclick="chose(null)">Cancel</button></div>';
-  sheet.dataset.h = h; sheet.dataset.d = d;
-  document.body.appendChild(sheet);
-}
-function chose(v) {
-  const h = sheet.dataset.h, d = sheet.dataset.d; closeSheet();
-  if (v === null) return;
-  const set = sets[h]; doses[h] = doses[h] || {};
-  if (v) { doses[h][d] = v; set.add(d); } else { delete doses[h][d]; set.delete(d); }
-  redraw();
-  send("scriptable-habit://dose?h=" + encodeURIComponent(h) + "&d=" + d + "&v=" + (v || 0));
-}
-function tap(b) {
-  const h = b.dataset.h, d = b.dataset.d, set = sets[h];
-  if (P.doseCfg[h]) { pickDose(h, d); return; }
-  set.has(d) ? set.delete(d) : set.add(d);
-  redraw();
-  send("scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d);
-}
 render();
 // open on today: its column at the right edge (a month label wider than its days can run past it)
 const wrap = document.getElementById("wrap"), last = wrap.querySelector(".dn .today");
@@ -479,16 +439,11 @@ function historyRequest(data, url) {
 // the page shows while the script waits for its taps: each wait asks the page for what it has sent
 // (evaluateJavaScript with a callback: the page calls completion() when there is something), until the
 // page is closed
-async function showHistory(data, focus = null) {
+async function showHistory(data, focus = null) {   // view only: nothing from the page is saved
   const wv = new WebView();
-  wv.shouldAllowRequest = req => historyRequest(data, req.url);
+  wv.shouldAllowRequest = req => !/^scriptable-habit:/.test(req.url);
   await wv.loadHTML(historyHTML(data, HABITS, key(habitNow()), habitNamed(focus)));
-  const closed = wv.present(true).then(() => null);
-  while (true) {
-    const got = await Promise.race([wv.evaluateJavaScript("__next(completion)", true).catch(() => null), closed]);
-    if (got === null || got === undefined) break;
-    for (const url of JSON.parse(got)) historyRequest(data, url);
-  }
+  await wv.present(true);
 }
 
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
