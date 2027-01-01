@@ -653,7 +653,19 @@ async function runInner(file, opts) {
   await run("today.js", { family: "medium", reminders: [], expect: {
     "no reminders: one line for them, the rest is weather": ({ text }) => { const l = text.split("\n"); return l.length === 8 && /Nothing to do/.test(l[7]) && /^Reminders/.test(l[6]); },
   }, note: "no reminders" });
-  await run("today.js", { inApp: true });
+  await run("today.js", { family: "large", expect: {
+    "large: the weather keeps its 8 hours, then every reminder, later ones too, kept together by list, its code on the right": ({ text }) => {
+      const l = text.split("\n"), r = l.findIndex(x => /^Reminders\s+■/.test(x));
+      return r === 9 && l.some(x => /Book dentist\s+Rem$/.test(x)) && l.findIndex(x => /Sho$/.test(x)) > l.findIndex(x => /Old idea\s+Rem$/.test(x));
+    },
+  }, note: "large grouped" });
+  await run("today.js", { inApp: true, sheets: [1, -1], expect: {
+    "running it in the app lists the Reminders lists to hide or show": ({ sheetLabels }) => sheetLabels.includes("✓ Shopping") && sheetLabels.includes("   Shopping"),
+  }, note: "choose lists" });
+  await run("today.js", { family: "large", expect: {
+    "a hidden list drops out of the widget": ({ text }) => !/Buy batteries/.test(text) && /Renew passport/.test(text),
+  }, note: "hidden list" });
+  await run("today.js", { inApp: true, sheets: [1, -1] });   // show it again for the tests after
   for (const family of ["small", "medium", "large"]) await run("tracker.js", { family });
   for (const script of ["tracker.js", "habit-grid.js"]) {
     await run(script, { family: "accessoryRectangular", expect: {
