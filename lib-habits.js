@@ -112,7 +112,8 @@ async function habitDays(data, h) {
 // (an iPhone Duo's inner screen drew "Invalid canvas size: -22 by 15"): show fewer days, keep the count.
 const GRID_DAYS = 13, GRID_BOX = 12, COUNT_MIN = S.M;   // a mini (300 pt) leaves exactly 15 pt: still 13 days
 // `habits`: which rows to draw (the overview's selection unless given)
-function drawGrid(w, W, data, runURL, habits = overviewHabits()) {
+// `dateURL`: what tapping the date row opens (the tracker opens the history); without it the row redraws
+function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null) {
   const nDays = Math.max(1, Math.min(GRID_DAYS, Math.floor((W - S.G.KEY - COUNT_MIN) / S.M)));
   const days = lastDays(nDays);
   const countW = W - S.G.KEY - nDays * S.M;
@@ -120,7 +121,8 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits()) {
   // tapping the date row redraws the widget (where tap actions are missing, it opens the habit menu). A tap
   // action only takes on a stack with a background (see swiss.js). The widget's own navy showed as a band
   // (iOS styles the widget background, not a stack's), so the row gets white at 1%: invisible, but there.
-  if (S.canAct(ruler)) { ruler.backgroundColor = S.TAP_BG; ruler.setAction("Refresh", { id: "refresh" }); }
+  if (dateURL) ruler.url = dateURL;
+  else if (S.canAct(ruler)) { ruler.backgroundColor = S.TAP_BG; ruler.setAction("Refresh", { id: "refresh" }); }
   else ruler.url = `${runURL}?menu=1`;
   S.gSign(ruler, S.dateLabel());   // the date as the habit band's sign, like Calendar and Inbox below
   // the initials are drawn into a picture, each centred over its box at exactly 15 pt spacing: laid out
@@ -162,6 +164,106 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits()) {
   }
 }
 
+// ---- the history: a full-screen page in the app, every habit back to its first tick ----
+// One section per habit: its sign, then one row per month, newest first: the month, then a box per day
+// (filled = done). Tap a box to tick or untick
+// that day. The page draws itself from the data (so the numbers follow each tap) and tells the script
+// through a link it never opens: scriptable-habit://toggle?h=…&d=YYYY-MM-DD.
+const HISTORY_MONTHS_MIN = 3;   // months shown even for a habit with no ticks yet
+function historyHTML(data, habits = HABITS, today = key(habitNow())) {
+  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN })
+    .replace(/</g, "\\u003c");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root { --bg: #0F1F47; --fg: #FFFFFF; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue", Helvetica, sans-serif;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
+.sign { display: flex; align-items: center; margin: 28px 0 10px; }
+.sign:first-child { margin-top: 4px; }
+.sign b { background: var(--fg); color: var(--bg); font-weight: 600; padding: 2px 6px; white-space: nowrap; }
+.sign i { flex: 1; height: 2px; background: var(--fg); margin-left: 8px; }
+.month { display: grid; grid-template-columns: 52px 1fr; align-items: center; height: 18px; }
+.month .m { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.days { display: grid; grid-template-columns: repeat(31, 1fr); gap: 2px; }
+.days a { display: block; aspect-ratio: 1; border: 1px solid var(--fg); }
+.days a.on { background: var(--fg); }
+.days a.today { outline: 1px solid var(--fg); outline-offset: 1px; }
+.days span { display: block; }
+.ruler { display: grid; grid-template-columns: 52px 1fr; font-size: 10px; font-weight: 600; margin-bottom: 2px; }
+.ruler .days span { text-align: left; overflow: visible; white-space: nowrap; }
+.note { margin-top: 28px; font-size: 13px; }
+</style></head><body><div id="page"></div>
+<script>
+const P = ${payload};
+const sets = Object.fromEntries(P.habits.map(h => [h, new Set(P.data[h])]));
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const T = new Date(P.today + "T12:00:00");
+function months(set) {
+  const first = [...set].filter(k => k <= P.today).sort()[0];
+  const start = first ? new Date(first.slice(0, 7) + "-01T12:00:00") : null;
+  const out = []; const m = new Date(T.getFullYear(), T.getMonth(), 1, 12);
+  for (let i = 0; ; i++) {
+    out.push(new Date(m));
+    if (i + 1 >= P.min && (!start || m <= start)) break;
+    m.setMonth(m.getMonth() - 1);
+  }
+  return out;
+}
+function render() {
+  let html = "";
+  for (const h of P.habits) {
+    const set = sets[h];
+    html += '<div class="sign"><b>' + esc(h) + '</b><i></i></div>';
+    html += '<div class="ruler"><span></span><div class="days">' + [...Array(31)].map((_, i) => '<span>' + ([1, 8, 15, 22, 29].includes(i + 1) ? i + 1 : "") + '</span>').join("") + '</div></div>';
+    for (const m of months(set)) {
+      const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+      let cells = "";
+      for (let d = 1; d <= n; d++) {
+        const k = m.getFullYear() + "-" + pad(m.getMonth() + 1) + "-" + pad(d);
+        if (k > P.today) { cells += "<span></span>"; continue; }
+        const on = set.has(k);
+        cells += '<a class="' + (on ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '"></a>';
+      }
+      const label = MON[m.getMonth()] + (m.getFullYear() !== T.getFullYear() ? " " + String(m.getFullYear()).slice(2) : "");
+      html += '<div class="month"><span class="m">' + label + '</span><div class="days">' + cells + '</div></div>';
+    }
+  }
+  html += '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
+  document.getElementById("page").innerHTML = html;
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-d]"); if (!a) return;
+  e.preventDefault();
+  const h = a.dataset.h, d = a.dataset.d, set = sets[h];
+  set.has(d) ? set.delete(d) : set.add(d);
+  const y = scrollY; render(); scrollTo(0, y);
+  location.href = "scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d;
+});
+render();
+</script></body></html>`;
+}
+
+// the toggle link from the page → tick or untick that day; anything else loads as normal
+function historyRequest(data, url) {
+  const m = /^scriptable-habit:\/\/toggle\?h=([^&]*)&d=(\d{4})-(\d\d)-(\d\d)$/.exec(url || "");
+  if (!m) return true;
+  const h = decodeURIComponent(m[1]);
+  if (HABITS.includes(h)) toggle(data, h, new Date(+m[2], +m[3] - 1, +m[4], 12));
+  return false;
+}
+
+async function showHistory(data) {
+  const wv = new WebView();
+  wv.shouldAllowRequest = req => historyRequest(data, req.url);
+  await wv.loadHTML(historyHTML(data));
+  await wv.present(true);
+}
+
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
 
-module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays };
+module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory };
