@@ -107,6 +107,12 @@ async function runInner(file, opts) {
     DrawContext: class {
       constructor() { this.drawn = []; this.font = null; }
       setTextAlignedCenter() {} setTextAlignedRight() {} setTextColor() {} setFont(f) { this.font = f; }
+      setFillColor() {} setStrokeColor() {} setLineWidth() {}
+      fillRect(r) { this.box(r, "■"); } strokeRect(r) { this.box(r, "□"); }
+      box(r, c) {
+        if (r.x < -0.01 || r.x + r.width > this.size.width + 0.01) throw new Error(`box at ${r.x} is outside the ${this.size.width} pt picture`);
+        this.drawn.push(c);
+      }
       drawTextInRect(t, r) {
         if (r.x < 0 || r.x + r.width > this.size.width) throw new Error(`text at ${r.x} is outside the ${this.size.width} pt picture`);
         this.drawn.push(t); (this.rects = this.rects || []).push(r);
@@ -658,6 +664,20 @@ async function runInner(file, opts) {
   await run("tracker.js", { family: "large", expect: {
     "tapping the date opens the history": ({ widget }) => widget.children[0].url && widget.children[0].url.endsWith("?history=1"),
   }, note: "date tap" });
+  const noon = new Date(); noon.setHours(12, 0, 0, 0);
+  const noonKey = `${noon.getFullYear()}-${String(noon.getMonth() + 1).padStart(2, "0")}-${String(noon.getDate()).padStart(2, "0")}`;
+  const seeded = files["/docs/habit-grid.json"];
+  files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [noonKey] });
+  for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, param: "anki", clock: noon, expect: {
+    "one habit: its sign, then rows of squares": ({ text }) => { const l = text.split("\n"); return /^Anki/.test(l[0]) && l.length > 3 && l.slice(1).every(x => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)?[\s■□]*$/.test(x)); },
+    "today is ticked in the first row": ({ text }) => text.split("\n")[1].includes("■"),
+    "tapping it opens the history at that habit": ({ widget }) => /\?history=1&habit=Anki$/.test(widget.url || ""),
+  }, note: "one habit" });
+  files["/docs/habit-grid.json"] = seeded;
+  await run("tracker.js", { family: "medium", param: "Nope", expect: { "an unknown habit says so": ({ text }) => /No habit called Nope/.test(text) }, note: "unknown habit" });
+  await run("tracker.js", { inApp: true, query: { history: "1", habit: "Meditate" }, expect: {
+    "the history opens at that habit, with the three views": ({ web }) => web.shown && web.html.includes('"focus":"Meditate"') && /"Habits", "Months", "Weeks"/.test(web.html),
+  }, note: "history at a habit" });
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);

@@ -165,13 +165,16 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null)
 }
 
 // ---- the history: a full-screen page in the app, every habit back to its first tick ----
-// One section per habit: its sign, then one row per month, newest first: the month, then a box per day
-// (filled = done). Tap a box to tick or untick
-// that day. The page draws itself from the data (so the numbers follow each tap) and tells the script
-// through a link it never opens: scriptable-habit://toggle?h=…&d=YYYY-MM-DD.
+// Three views, picked at the top (the page remembers the last one):
+//   Habits: one section per habit, a row of squares per month, newest first
+//   Months: one section per month, a row per habit, so the same day lines up across habits
+//   Weeks:  one section per habit, a row per week, Monday to Sunday, so weekdays line up
+// A filled square = done. Tap a square to tick or untick that day. The page draws itself from the data and
+// tells the script through a link it never opens: scriptable-habit://toggle?h=…&d=YYYY-MM-DD.
+// `focus`: a habit to scroll to (a habit widget opens the page there).
 const HISTORY_MONTHS_MIN = 3;   // months shown even for a habit with no ticks yet
-function historyHTML(data, habits = HABITS, today = key(habitNow())) {
-  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN })
+function historyHTML(data, habits = HABITS, today = key(habitNow()), focus = null) {
+  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN, focus })
     .replace(/</g, "\\u003c");
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -180,63 +183,93 @@ function historyHTML(data, habits = HABITS, today = key(habitNow())) {
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue", Helvetica, sans-serif;
   padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.tabs button { font: inherit; font-weight: 600; color: var(--fg); background: none; border: 0; padding: 4px 8px; }
+.tabs button.on { background: var(--fg); color: var(--bg); }
 .sign { display: flex; align-items: center; margin: 28px 0 10px; }
-.sign:first-child { margin-top: 4px; }
 .sign b { background: var(--fg); color: var(--bg); font-weight: 600; padding: 2px 6px; white-space: nowrap; }
 .sign i { flex: 1; height: 2px; background: var(--fg); margin-left: 8px; }
-.month { display: grid; grid-template-columns: 52px 1fr; align-items: center; height: 18px; }
-.month .m { font-size: 13px; font-weight: 600; white-space: nowrap; }
-.days { display: grid; grid-template-columns: repeat(31, 1fr); gap: 2px; }
+.row { display: grid; grid-template-columns: var(--label) 1fr; align-items: center; min-height: 18px; gap: 0 6px; }
+.row .m { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.days { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 2px; }
+.weeks .days { grid-template-columns: repeat(7, 22px); gap: 4px; }
+.weeks .row { min-height: 0; margin-bottom: 4px; }
 .days a { display: block; aspect-ratio: 1; border: 1px solid var(--fg); }
 .days a.on { background: var(--fg); }
 .days a.today { outline: 1px solid var(--fg); outline-offset: 1px; }
 .days span { display: block; }
-.ruler { display: grid; grid-template-columns: 52px 1fr; font-size: 10px; font-weight: 600; margin-bottom: 2px; }
-.ruler .days span { text-align: left; overflow: visible; white-space: nowrap; }
+.ruler { font-size: 10px; font-weight: 600; margin-bottom: 2px; min-height: 0; }
+.ruler .days span { white-space: nowrap; overflow: visible; }
+.weeks .ruler .days span { text-align: center; font-size: 12px; }
 .note { margin-top: 28px; font-size: 13px; }
-</style></head><body><div id="page"></div>
+</style></head><body><div class="tabs" id="tabs"></div><div id="page"></div>
 <script>
 const P = ${payload};
 const sets = Object.fromEntries(P.habits.map(h => [h, new Set(P.data[h])]));
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const VIEWS = ["Habits", "Months", "Weeks"];
+let view = VIEWS.includes(localStorage.view) ? localStorage.view : "Habits";
+if (P.focus) view = "Habits";
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 const T = new Date(P.today + "T12:00:00");
-function months(set) {
-  const first = [...set].filter(k => k <= P.today).sort()[0];
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// months from this one back to the first tick in these sets, at least P.min
+function months(list) {
+  const first = list.flatMap(s => [...s]).filter(k => k <= P.today).sort()[0];
   const start = first ? new Date(first.slice(0, 7) + "-01T12:00:00") : null;
   const out = []; const m = new Date(T.getFullYear(), T.getMonth(), 1, 12);
-  for (let i = 0; ; i++) {
-    out.push(new Date(m));
-    if (i + 1 >= P.min && (!start || m <= start)) break;
-    m.setMonth(m.getMonth() - 1);
-  }
+  for (let i = 0; ; i++) { out.push(new Date(m)); if (i + 1 >= P.min && (!start || m <= start)) break; m.setMonth(m.getMonth() - 1); }
   return out;
 }
-function render() {
-  let html = "";
+const monthLabel = m => MON[m.getMonth()] + (m.getFullYear() !== T.getFullYear() ? " " + String(m.getFullYear()).slice(2) : "");
+function cell(h, d) {
+  const k = ymd(d);
+  if (k > P.today) return "<span></span>";
+  return '<a class="' + (sets[h].has(k) ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '"></a>';
+}
+function monthCells(h, m) {
+  const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(); let out = "";
+  for (let d = 1; d <= n; d++) out += cell(h, new Date(m.getFullYear(), m.getMonth(), d, 12));
+  return out;
+}
+const sign = (t, id) => '<div class="sign"' + (id ? ' id="' + esc(id) + '"' : "") + '><b>' + esc(t) + '</b><i></i></div>';
+const row = (label, cells) => '<div class="row"><span class="m">' + esc(label) + '</span><div class="days">' + cells + '</div></div>';
+const dayRuler = '<div class="row ruler"><span></span><div class="days">' + [...Array(31)].map((_, i) => '<span>' + ([1, 8, 15, 22, 29].includes(i + 1) ? i + 1 : "") + '</span>').join("") + '</div></div>';
+function habitsView() {
+  let html = '<div style="--label: 46px; --n: 31">';
+  for (const h of P.habits) { html += sign(h, "h-" + h) + dayRuler; for (const m of months([sets[h]])) html += row(monthLabel(m), monthCells(h, m)); }
+  return html + "</div>";
+}
+function monthsView() {
+  let html = '<div style="--label: 84px; --n: 31">';
+  for (const m of months(P.habits.map(h => sets[h]))) {
+    html += sign(MON[m.getMonth()] + " " + m.getFullYear()) + dayRuler;
+    for (const h of P.habits) html += row(h, monthCells(h, m));
+  }
+  return html + "</div>";
+}
+function weeksView() {
+  let html = '<div class="weeks" style="--label: 46px; --n: 7">';
+  const monday = new Date(T); monday.setDate(T.getDate() - (T.getDay() + 6) % 7);
   for (const h of P.habits) {
-    const set = sets[h];
-    html += '<div class="sign"><b>' + esc(h) + '</b><i></i></div>';
-    html += '<div class="ruler"><span></span><div class="days">' + [...Array(31)].map((_, i) => '<span>' + ([1, 8, 15, 22, 29].includes(i + 1) ? i + 1 : "") + '</span>').join("") + '</div></div>';
-    for (const m of months(set)) {
-      const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-      let cells = "";
-      for (let d = 1; d <= n; d++) {
-        const k = m.getFullYear() + "-" + pad(m.getMonth() + 1) + "-" + pad(d);
-        if (k > P.today) { cells += "<span></span>"; continue; }
-        const on = set.has(k);
-        cells += '<a class="' + (on ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '"></a>';
-      }
-      const label = MON[m.getMonth()] + (m.getFullYear() !== T.getFullYear() ? " " + String(m.getFullYear()).slice(2) : "");
-      html += '<div class="month"><span class="m">' + label + '</span><div class="days">' + cells + '</div></div>';
+    const ms = months([sets[h]]), first = ms[ms.length - 1];
+    html += sign(h) + '<div class="row ruler"><span></span><div class="days">' + ["M","T","W","T","F","S","S"].map(x => "<span>" + x + "</span>").join("") + "</div></div>";
+    for (const w = new Date(monday); new Date(w.getTime() + 6 * 864e5) >= first; w.setDate(w.getDate() - 7)) {
+      const days = [...Array(7)].map((_, i) => { const d = new Date(w); d.setDate(w.getDate() + i); return d; });
+      html += row(pad(w.getDate()) + "." + pad(w.getMonth() + 1), days.map(d => cell(h, d)).join(""));
     }
   }
-  html += '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
-  document.getElementById("page").innerHTML = html;
+  return html + "</div>";
 }
-function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+function render() {
+  document.getElementById("tabs").innerHTML = VIEWS.map(v => '<button class="' + (v === view ? "on" : "") + '" data-view="' + v + '">' + v + "</button>").join("");
+  document.getElementById("page").innerHTML = ({ Habits: habitsView, Months: monthsView, Weeks: weeksView })[view]()
+    + '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
+}
 document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-view]");
+  if (b) { view = localStorage.view = b.dataset.view; render(); scrollTo(0, 0); return; }
   const a = e.target.closest("a[data-d]"); if (!a) return;
   e.preventDefault();
   const h = a.dataset.h, d = a.dataset.d, set = sets[h];
@@ -245,8 +278,54 @@ document.addEventListener("click", e => {
   location.href = "scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d;
 });
 render();
+if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView(); }
 </script></body></html>`;
 }
+
+// ---- one habit as a widget (the tracker with a habit's name as its Parameter) ----
+// Its sign, then its squares: on medium and large a row per month, newest first (the month, then a square
+// per day); on small a row per week, Monday to Sunday, newest first. Drawn as pictures: 31 stacks a row
+// would be hundreds of stacks on a large widget.
+function drawHabitWidget(w, W, rows, data, h, small) {
+  S.gSection(w, W, h, null);
+  const today = habitNow(); today.setHours(12, 0, 0, 0);
+  const n = rows - 1;
+  const rowImage = (days, width, slot, box) => {
+    const ctx = new DrawContext();
+    ctx.size = new Size(width, S.M); ctx.opaque = false; ctx.respectScreenScale = true;
+    ctx.setFillColor(S.FG); ctx.setStrokeColor(S.FG); ctx.setLineWidth(1);
+    days.forEach((d, i) => {
+      if (!d || d > today) return;
+      const r = new Rect(i * slot + 0.5, (S.M - box) / 2 + 0.5, box - 1, box - 1);
+      if (isDone(data, h, d)) ctx.fillRect(new Rect(i * slot, (S.M - box) / 2, box, box)); else ctx.strokeRect(r);
+    });
+    return ctx.getImage();
+  };
+  if (small) {
+    const monday = new Date(today); monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+    for (let i = 0; i < n; i++) {
+      const days = [...Array(7)].map((_, j) => { const d = new Date(monday); d.setDate(monday.getDate() - 7 * i + j); return d; });
+      const row = w.addStack(); row.size = new Size(W, S.M);
+      const img = row.addImage(rowImage(days, 7 * S.M, S.M, 12)); img.imageSize = new Size(7 * S.M, S.M);
+      row.addSpacer();
+    }
+    return;
+  }
+  const boxesW = W - S.G.D, slot = boxesW / 31, box = Math.max(4, Math.floor(slot) - 2);
+  for (let i = 0; i < n; i++) {
+    const m = new Date(today.getFullYear(), today.getMonth() - i, 1, 12);
+    const len = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    const days = [...Array(len)].map((_, j) => new Date(m.getFullYear(), m.getMonth(), j + 1, 12));
+    const row = w.addStack(); row.size = new Size(W, S.M); row.centerAlignContent(); row.spacing = 0;
+    const label = S.gCell(row, { text: MONTHS[m.getMonth()], w: S.G.D }, S.M);
+    const img = row.addImage(rowImage(days, boxesW, slot, box)); img.imageSize = new Size(boxesW, S.M);
+  }
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// a habit named in a widget's Parameter field (any case), or null
+const habitNamed = t => HABITS.find(h => h.toLowerCase() === String(t || "").trim().toLowerCase()) || null;
 
 // the toggle link from the page → tick or untick that day; anything else loads as normal
 function historyRequest(data, url) {
@@ -257,13 +336,13 @@ function historyRequest(data, url) {
   return false;
 }
 
-async function showHistory(data) {
+async function showHistory(data, focus = null) {
   const wv = new WebView();
   wv.shouldAllowRequest = req => historyRequest(data, req.url);
-  await wv.loadHTML(historyHTML(data));
+  await wv.loadHTML(historyHTML(data, HABITS, key(habitNow()), habitNamed(focus)));
   await wv.present(true);
 }
 
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
 
-module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory };
+module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawHabitWidget, habitNamed };

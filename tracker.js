@@ -7,9 +7,21 @@ const H = importModule("lib-habits");
 // The overview shows only its selection (OVERVIEW_HABITS); this widget shows them all: medium fits 7,
 // large 20. Taps work as on the overview: the boxes tick today, the name fixes earlier days, the date
 // opens the history: every habit month by month, back to its first tick (also what running it in the app shows).
+// With a habit's name in the widget's Parameter field (Edit Widget), it shows just that habit's squares:
+// a row per month on medium and large, a row per week on small. Tapping it opens the history at that habit.
 function build(data) {
   const w = S.widget();
   const g = S.grid();
+  const one = args.widgetParameter ? H.habitNamed(args.widgetParameter) : null;
+  if (args.widgetParameter && !one) {
+    S.gRow(w, g.W, [{ text: `No habit called ${args.widgetParameter}` }]);
+    return S.finish(w);
+  }
+  if (one) {
+    H.drawHabitWidget(w, g.W, g.rows, data, one, g.small);
+    w.url = `${URLScheme.forRunningScript()}?history=1&habit=${encodeURIComponent(one)}`;
+    return S.finish(w);
+  }
   if (g.small) {
     S.gRow(w, g.W, [{ text: "Tracker: use medium or large" }]);
     return S.finish(w);
@@ -22,14 +34,16 @@ function build(data) {
 
 // ---- run ----
 const query = args.queryParameters || {};
-if (!config.runsInWidget && query.habit && H.HABITS.includes(query.habit)) {
+if (!config.runsInWidget && query.history) {
+  await H.showHistory(await H.load(), query.habit);   // tapped the date, or a one-habit widget
+} else if (!config.runsInWidget && query.habit && H.HABITS.includes(query.habit)) {
   H.toggle(await H.load(), query.habit);   // tapped a habit's boxes: tick today
   try { App.close(); } catch (e) {}
 } else if (!config.runsInWidget && query.days && H.HABITS.includes(query.days)) {
   await H.habitDays(await H.load(), query.days);   // tapped a habit's name: fix earlier days
   try { App.close(); } catch (e) {}
-} else if (!config.runsInWidget && (query.history || !query.preview)) {
-  await H.showHistory(await H.load());   // tapped the date, or ran the script in the app
+} else if (!config.runsInWidget && !query.preview) {
+  await H.showHistory(await H.load());   // ran the script in the app
 } else {
   const data = await H.load();
   const family = config.widgetFamily;
