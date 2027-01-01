@@ -262,10 +262,11 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null)
 // page changes a tick (so nothing gets changed by accident); tick from the widgets.
 // If the page's script fails, the error shows at the top.
 // `focus`: a habit to scroll into view.
-const HISTORY_DAYS_MIN = 30;   // days shown even with few ticks
+const HISTORY_DAYS_MIN = 30;    // days shown even with few ticks
+const HISTORY_DAYS_MAX = 1096;  // and at most three years back, so the page stays light
 function historyHTML(data, habits = HABITS, today = key(habitNow()), focus = null) {
   const doses = Object.fromEntries(habits.filter(hasDose).map(h => [h, (data.__doses || {})[h] || {}]));
-  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_DAYS_MIN, focus,
+  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_DAYS_MIN, max: HISTORY_DAYS_MAX, focus,
     doses, doseCfg: Object.fromEntries(habits.filter(hasDose).map(h => [h, DOSES[h]])) })
     .replace(/</g, "\\u003c");
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -293,10 +294,11 @@ body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue",
   font: 700 12px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; }
 .box.on { background: var(--fg); }
 .note { margin: 20px 16px 0; font-size: 13px; }
-</style></head><body><div id="err"></div><div class="wrap" id="wrap"></div>
+</style></head><body style="background:#0F1F47;color:#FFFFFF"><div id="err"></div><div class="wrap" id="wrap"><p class="note" id="loading">Loading…</p></div>
 <p class="note">The day turns over at 4am.</p>
 <script>
-window.onerror = (m, src, line) => { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = "Error: " + m + " (line " + line + ")"; };
+function showError(m) { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = "Error: " + m; }
+window.onerror = (m, src, line) => showError(m + " (line " + line + ")");
 const P = ${payload};
 const sets = Object.fromEntries(P.habits.map(h => [h, new Set(P.data[h])]));
 const doses = P.doses;
@@ -311,8 +313,11 @@ const T = new Date(P.today + "T12:00:00");
 const firstKey = P.habits.flatMap(h => P.data[h]).filter(k => k <= P.today).sort()[0];
 const days = [];
 { const start = new Date(T); start.setDate(T.getDate() - (P.min - 1));
-  const from = firstKey && new Date(firstKey + "T12:00:00") < start ? new Date(firstKey + "T12:00:00") : start;
-  for (const d = new Date(from); ymd(d) <= P.today; d.setDate(d.getDate() + 1)) days.push(new Date(d)); }
+  const oldest = new Date(T); oldest.setDate(T.getDate() - (P.max - 1));
+  let from = firstKey ? new Date(firstKey + "T12:00:00") : start;
+  if (isNaN(from) || from > start) from = start;
+  if (from < oldest) from = oldest;
+  for (let i = 0, d = new Date(from); i < P.max && ymd(d) <= P.today; i++, d.setDate(d.getDate() + 1)) days.push(new Date(d)); }
 function number(h, k) {
   const c = P.doseCfg[h], v = c ? (doses[h] || {})[k] : undefined;
   if (v === undefined) return "";
@@ -333,11 +338,16 @@ function render() {
   document.getElementById("wrap").innerHTML = html;
 }
 function redraw() { const w = document.getElementById("wrap"), x = w.scrollLeft, y = scrollY; render(); w.scrollLeft = x; scrollTo(0, y); }
-render();
-// open on today: its column at the right edge (a month label wider than its days can run past it)
-const wrap = document.getElementById("wrap"), last = wrap.querySelector(".dn .today");
-wrap.scrollLeft = last ? last.offsetLeft + last.offsetWidth + 16 - wrap.clientWidth : wrap.scrollWidth;
-if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView({ block: "center" }); }
+// draw the page first (background and "Loading…"), then build the table, so it is never a blank screen
+setTimeout(() => {
+  try {
+    render();
+    // open on today: its column at the right edge (a month label wider than its days can run past it)
+    const wrap = document.getElementById("wrap"), last = wrap.querySelector(".dn .today");
+    wrap.scrollLeft = last ? last.offsetLeft + last.offsetWidth + 16 - wrap.clientWidth : wrap.scrollWidth;
+    if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView({ block: "center" }); }
+  } catch (e) { showError(e && e.message || e); }
+}, 50);
 </script></body></html>`;
 }
 
@@ -442,7 +452,9 @@ function historyRequest(data, url) {
 async function showHistory(data, focus = null) {   // view only: nothing from the page is saved
   const wv = new WebView();
   wv.shouldAllowRequest = req => !/^scriptable-habit:/.test(req.url);
-  await wv.loadHTML(historyHTML(data, HABITS, key(habitNow()), habitNamed(focus)));
+  const html = historyHTML(data, HABITS, key(habitNow()), habitNamed(focus));
+  console.log(`history page: ${html.length} characters`);
+  await wv.loadHTML(html);
   await wv.present(true);
 }
 
