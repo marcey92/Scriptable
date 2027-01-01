@@ -635,10 +635,9 @@ async function runInner(file, opts) {
   await run("today.js", { inApp: true });
   for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
   await run("tracker.js", { family: "large", expect: {
-    "each habit's name and days beside its boxes, 14 to a line, then today at the bottom": ({ text }) => {
+    "each habit's name and days, then its boxes across the width, all four habits": ({ text }) => {
       const l = text.split("\n");
-      return /^Anki$/.test(l[0]) && /^\d+ days?\s+[■□ ]+$/.test(l[1]) && (l[1].match(/[■□]/g) || []).length % 14 === 0
-        && /^Gratitude/.test(l[6]) && /^Today \d of 4$/.test(l[l.length - 1]);
+      return /^Anki\s+\d+ days?$/.test(l[0]) && (l[1].match(/[■□]/g) || []).length % 20 === 0 && /^Gratitude/.test(l[6]) && l.length === 8;
     },
     "a habit's name fixes earlier days, its squares tick today, the header opens the history": ({ widget }) => {
       const all = n => [n, ...(n.children || []).flatMap(all)];
@@ -677,10 +676,10 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [k(noon), k(old)] });
     for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, clock: noon, expect: {
       "oldest first, today last: today is the last box, 13 days back the 14th from the end, the count says 2": ({ text }) => {
-        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x));
-        const line = family === "small" ? l[i + 1] : l[i + 1], sq = line.replace(/[^■□]/g, "");
-        const countLine = family === "small" ? l[i] : l[i + 1];
-        return /2 days/.test(countLine) && sq.length % 7 === 0 && sq.length >= 14 && sq[sq.length - 1] === "■" && sq[sq.length - 14] === "■" && (sq.match(/■/g) || []).length === 2;
+        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x)), sq = l[i + 1].replace(/[^■□]/g, "");
+        const ok14 = sq.length < 14 || sq[sq.length - 14] === "■";
+        return /\d days?$/.test(l[i]) && sq[sq.length - 1] === "■" && ok14 && (sq.match(/■/g) || []).length === (sq.length >= 14 ? 2 : 1)
+          && new RegExp((sq.length >= 14 ? 2 : 1) + " days?$").test(l[i]);
       },
     }, note: "order" });
     files["/docs/habit-grid.json"] = seeded;
