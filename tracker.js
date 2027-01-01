@@ -18,6 +18,7 @@ function build(data) {
   }
   const run = URLScheme.forRunningScript();
   w.url = `${run}?history=1`;   // the widget's edges open the history
+  w.addSpacer();   // centred: what the lines don't fill is split above and below (S.finish adds the one below)
   H.drawLog(w, g, data, named.length ? named : H.HABITS, run);
   return S.finish(w);
 }
