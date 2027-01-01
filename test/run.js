@@ -709,9 +709,6 @@ async function runInner(file, opts) {
   await run("tracker.js", { family: "extraLargePortrait", expect: {
     "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 20,
   }, note: "extra large days" });
-  await run("tracker.js", { family: "large", expect: {
-    "centred: a flexible space above the habits and below": ({ widget }) => widget.children[0].spacer === "flex" && widget.children[widget.children.length - 1].spacer === "flex",
-  }, note: "centred" });
   // doses: Vyvanse asks how much when ticked
   {
     const noon = new Date(); noon.setHours(12, 0, 0, 0);
