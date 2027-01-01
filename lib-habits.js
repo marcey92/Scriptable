@@ -252,164 +252,132 @@ function drawGrid(w, W, data, runURL, habits = overviewHabits(), dateURL = null)
 }
 
 // ---- the history: a full-screen page in the app, every habit back to its first tick ----
-// Three views, picked at the top (the page remembers the last one):
-//   Habits: one section per habit, a row of squares per month, newest first
-//   Months: one section per month, a row per habit, so the same day lines up across habits
-//   Weeks:  one section per habit, a row per week, Monday to Sunday, so weekdays line up
-// A filled square = done. Tap a square to tick or untick that day. The page draws itself from the data and
-// tells the script through a link it never opens: scriptable-habit://toggle?h=…&d=YYYY-MM-DD.
-// `focus`: a habit to scroll to (a habit widget opens the page there).
-const HISTORY_MONTHS_MIN = 3;   // months shown even for a habit with no ticks yet
+// One scrolling table: the month and each day's date and weekday along the top, a row of squares per
+// habit, names pinned on the left. It opens on today at the right edge; swipe left to go back.
+//   [December 2026]                     [January 2027]
+//         26 27 28 29 30 31  1  2
+//          S  S  M  T  W  T  F  S
+//   Anki   ■  □  ■  ■  □  ■  ■  □
+// A filled square = done; an amount habit shows its number (Vyvanse 30 mg: 3). Tap a square to tick or
+// untick it; an amount habit asks how much. The squares are buttons (iOS only sends taps to elements it
+// counts as clickable), and taps go back to the script through an outbox it collects (see showHistory).
+// If the page's script fails, the error shows at the top.
+// `focus`: a habit to scroll into view.
+const HISTORY_DAYS_MIN = 30;   // days shown even with few ticks
 function historyHTML(data, habits = HABITS, today = key(habitNow()), focus = null) {
   const doses = Object.fromEntries(habits.filter(hasDose).map(h => [h, (data.__doses || {})[h] || {}]));
-  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_MONTHS_MIN, focus,
+  const payload = JSON.stringify({ habits, data: Object.fromEntries(habits.map(h => [h, data[h] || []])), today, min: HISTORY_DAYS_MIN, focus,
     doses, doseCfg: Object.fromEntries(habits.filter(hasDose).map(h => [h, DOSES[h]])) })
     .replace(/</g, "\\u003c");
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root { --bg: #0F1F47; --fg: #FFFFFF; }
+:root { --bg: #0F1F47; --fg: #FFFFFF; --empty: rgba(255, 255, 255, 0.18); --col: 28px; --name: 108px; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue", Helvetica, sans-serif;
-  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
-.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
-.tabs button { font: inherit; font-weight: 600; color: var(--fg); background: none; border: 0; padding: 4px 8px; }
-.tabs button.on { background: var(--fg); color: var(--bg); }
-.sign { display: flex; align-items: center; margin: 28px 0 10px; }
-.sign b { background: var(--fg); color: var(--bg); font-weight: 600; padding: 2px 6px; white-space: nowrap; }
-.sign i { flex: 1; height: 2px; background: var(--fg); margin-left: 8px; }
-.row { display: grid; grid-template-columns: var(--label) 1fr; align-items: center; min-height: 18px; gap: 0 6px; }
-.row .m { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.days { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 2px; }
-.weeks .days { grid-template-columns: repeat(7, 22px); gap: 4px; }
-.weeks .row { min-height: 0; margin-bottom: 4px; }
-.days a { display: block; aspect-ratio: 1; border: 1px solid var(--fg); }
-.days a.on { background: var(--fg); }
-.days a { color: var(--bg); font-weight: 700; text-align: center; font-size: 0; }
-.weeks .days a { font-size: 12px; line-height: 20px; }   /* the amount's number, where the boxes are big enough */
-.days a.today { outline: 1px solid var(--fg); outline-offset: 1px; }
-.days span { display: block; }
-.ruler { font-size: 10px; font-weight: 600; margin-bottom: 2px; min-height: 0; }
-.ruler .days span { white-space: nowrap; overflow: visible; }
-.weeks .ruler .days span { text-align: center; font-size: 12px; }
-.note { margin-top: 28px; font-size: 13px; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 2px solid var(--fg);
+  padding: calc(env(safe-area-inset-top) + 16px) 0 calc(env(safe-area-inset-bottom) + 24px); }
+#err { display: none; margin: 0 16px 12px; padding: 8px; border: 2px solid var(--fg); font-size: 13px; }
+.wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.r { display: flex; width: max-content; }
+.name { position: sticky; left: 0; z-index: 2; background: var(--bg); flex: none; width: var(--name); padding-left: 16px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; display: flex; align-items: center; }
+.c { flex: none; width: var(--col); display: flex; align-items: center; justify-content: center; }
+.end { flex: none; width: 16px; }
+.mon { flex: none; height: 26px; }
+.mon span { position: sticky; left: calc(var(--name) + 3px); display: inline-block; background: var(--fg); color: var(--bg);
+  font-weight: 600; font-size: 14px; padding: 2px 6px; white-space: nowrap; }
+.dn .c { font-size: 12px; font-weight: 700; height: 18px; margin-top: 6px; }
+.wd .c { font-size: 12px; height: 18px; margin-bottom: 8px; }
+.dn .c.today span { border-bottom: 2px solid var(--fg); }
+.h { height: 32px; }
+button.box { width: 22px; height: 22px; border: 0; border-radius: 0; background: var(--empty); color: var(--bg); cursor: pointer;
+  font: 700 12px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; -webkit-appearance: none; }
+button.box.on { background: var(--fg); }
+.note { margin: 20px 16px 0; font-size: 13px; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--bg); border-top: 2px solid var(--fg);
   padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); }
 .sheet p { font-weight: 600; margin-bottom: 10px; }
 .sheet div { display: flex; flex-wrap: wrap; gap: 8px; }
-.sheet button { font: inherit; color: var(--fg); background: none; border: 1px solid var(--fg); padding: 8px 12px; }
+.sheet button { font: inherit; color: var(--fg); background: none; border: 1px solid var(--fg); border-radius: 0; padding: 8px 12px; cursor: pointer; -webkit-appearance: none; }
 .sheet button.on { background: var(--fg); color: var(--bg); }
-</style></head><body><div class="tabs" id="tabs"></div><div id="page"></div>
+</style></head><body><div id="err"></div><div class="wrap" id="wrap"></div>
+<p class="note">Tap a square to tick or untick that day. The day turns over at 4am.</p>
 <script>
+window.onerror = (m, src, line) => { const e = document.getElementById("err"); e.style.display = "block"; e.textContent = "Error: " + m + " (line " + line + ")"; };
 const P = ${payload};
 const sets = Object.fromEntries(P.habits.map(h => [h, new Set(P.data[h])]));
-const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const VIEWS = ["Habits", "Months", "Weeks"];
-// the last view, where the page may keep it (a page Scriptable loads from text may not have storage)
-const store = (() => { try { localStorage.setItem("t", "1"); return localStorage; } catch (e) { return {}; } })();
-let view = VIEWS.includes(store.view) ? store.view : "Habits";
+const doses = P.doses;
+const MON = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const WD = ["S","M","T","W","T","F","S"];
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const amount = (cfg, v) => v + " " + cfg.unit + (cfg.plural && v !== 1 ? "s" : "");
+const T = new Date(P.today + "T12:00:00");
 // taps go back to the script through an outbox it collects (see showHistory), not by opening links
 const outbox = []; let waiter = null;
 function send(url) { outbox.push(url); flush(); }
 function flush() { if (waiter && outbox.length) { const w = waiter; waiter = null; w(JSON.stringify(outbox.splice(0))); } }
 window.__next = cb => { waiter = cb; flush(); };
-if (P.focus) view = "Habits";
-const pad = n => String(n).padStart(2, "0");
-const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-const T = new Date(P.today + "T12:00:00");
-const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-// months from this one back to the first tick in these sets, at least P.min
-function months(list) {
-  const first = list.flatMap(s => [...s]).filter(k => k <= P.today).sort()[0];
-  const start = first ? new Date(first.slice(0, 7) + "-01T12:00:00") : null;
-  const out = []; const m = new Date(T.getFullYear(), T.getMonth(), 1, 12);
-  for (let i = 0; ; i++) { out.push(new Date(m)); if (i + 1 >= P.min && (!start || m <= start)) break; m.setMonth(m.getMonth() - 1); }
-  return out;
+// the days: from the first tick of any habit (at least P.min days back) to today, oldest first
+const firstKey = P.habits.flatMap(h => P.data[h]).filter(k => k <= P.today).sort()[0];
+const days = [];
+{ const start = new Date(T); start.setDate(T.getDate() - (P.min - 1));
+  const from = firstKey && new Date(firstKey + "T12:00:00") < start ? new Date(firstKey + "T12:00:00") : start;
+  for (const d = new Date(from); ymd(d) <= P.today; d.setDate(d.getDate() + 1)) days.push(new Date(d)); }
+function number(h, k) {
+  const c = P.doseCfg[h], v = c ? (doses[h] || {})[k] : undefined;
+  if (v === undefined) return "";
+  const n = Math.round(v / (c.per || 1));
+  return c.hideOne && n <= 1 ? "" : n;
 }
-const monthLabel = m => MON[m.getMonth()] + (m.getFullYear() !== T.getFullYear() ? " " + String(m.getFullYear()).slice(2) : "");
-function cell(h, d) {
+function box(h, d) {
   const k = ymd(d);
-  if (k > P.today) return "<span></span>";
-  const v = P.doseCfg[h] ? (P.doses[h] || {})[k] : undefined;
-  const c = P.doseCfg[h], r = v !== undefined ? Math.round(v / (c.per || 1)) : "";
-  const n = c && c.hideOne && r <= 1 ? "" : r;
-  return '<a class="' + (sets[h].has(k) ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '">' + n + '</a>';
-}
-function monthCells(h, m) {
-  const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(); let out = "";
-  for (let d = 1; d <= n; d++) out += cell(h, new Date(m.getFullYear(), m.getMonth(), d, 12));
-  return out;
-}
-const sign = (t, id) => '<div class="sign"' + (id ? ' id="' + esc(id) + '"' : "") + '><b>' + esc(t) + '</b><i></i></div>';
-const row = (label, cells) => '<div class="row"><span class="m">' + esc(label) + '</span><div class="days">' + cells + '</div></div>';
-const dayRuler = '<div class="row ruler"><span></span><div class="days">' + [...Array(31)].map((_, i) => '<span>' + ([1, 8, 15, 22, 29].includes(i + 1) ? i + 1 : "") + '</span>').join("") + '</div></div>';
-function habitsView() {
-  let html = '<div style="--label: 46px; --n: 31">';
-  for (const h of P.habits) { html += sign(h, "h-" + h) + dayRuler; for (const m of months([sets[h]])) html += row(monthLabel(m), monthCells(h, m)); }
-  return html + "</div>";
-}
-function monthsView() {
-  let html = '<div style="--label: 84px; --n: 31">';
-  for (const m of months(P.habits.map(h => sets[h]))) {
-    html += sign(MON[m.getMonth()] + " " + m.getFullYear()) + dayRuler;
-    for (const h of P.habits) html += row(h, monthCells(h, m));
-  }
-  return html + "</div>";
-}
-function weeksView() {
-  let html = '<div class="weeks" style="--label: 46px; --n: 7">';
-  const monday = new Date(T); monday.setDate(T.getDate() - (T.getDay() + 6) % 7);
-  for (const h of P.habits) {
-    const ms = months([sets[h]]), first = ms[ms.length - 1];
-    html += sign(h) + '<div class="row ruler"><span></span><div class="days">' + ["M","T","W","T","F","S","S"].map(x => "<span>" + x + "</span>").join("") + "</div></div>";
-    for (const w = new Date(monday); new Date(w.getTime() + 6 * 864e5) >= first; w.setDate(w.getDate() - 7)) {
-      const days = [...Array(7)].map((_, i) => { const d = new Date(w); d.setDate(w.getDate() + i); return d; });
-      html += row(pad(w.getDate()) + "." + pad(w.getMonth() + 1), days.map(d => cell(h, d)).join(""));
-    }
-  }
-  return html + "</div>";
+  return '<div class="c"><button type="button" class="box' + (sets[h].has(k) ? " on" : "") + '" data-h="' + esc(h) + '" data-d="' + k
+    + '" onclick="tap(this)">' + number(h, k) + "</button></div>";
 }
 function render() {
-  document.getElementById("tabs").innerHTML = VIEWS.map(v => '<button class="' + (v === view ? "on" : "") + '" data-view="' + v + '">' + v + "</button>").join("");
-  document.getElementById("page").innerHTML = ({ Habits: habitsView, Months: monthsView, Weeks: weeksView })[view]()
-    + '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
+  const runs = [];
+  days.forEach((d, i) => { const r = runs[runs.length - 1]; if (r && r.m === d.getMonth() && r.y === d.getFullYear()) r.n++; else runs.push({ m: d.getMonth(), y: d.getFullYear(), n: 1 }); });
+  let html = '<div class="r"><div class="name"></div>' + runs.map(r => '<div class="mon" style="width:calc(' + r.n + ' * var(--col))"><span>' + MON[r.m] + " " + r.y + "</span></div>").join("") + '<div class="end"></div></div>';
+  html += '<div class="r dn"><div class="name"></div>' + days.map(d => '<div class="c' + (ymd(d) === P.today ? " today" : "") + '"><span>' + d.getDate() + "</span></div>").join("") + '<div class="end"></div></div>';
+  html += '<div class="r wd"><div class="name"></div>' + days.map(d => '<div class="c">' + WD[d.getDay()] + "</div>").join("") + '<div class="end"></div></div>';
+  html += P.habits.map(h => '<div class="r h" id="h-' + esc(h) + '"><div class="name">' + esc(h) + "</div>" + days.map(d => box(h, d)).join("") + '<div class="end"></div></div>').join("");
+  document.getElementById("wrap").innerHTML = html;
 }
-const doses = P.doses;
-const amount = (cfg, v) => v + " " + cfg.unit + (cfg.plural && v !== 1 ? "s" : "");
-let sheet = null;   // the dose picker, for a habit with a dose
+function redraw() { const w = document.getElementById("wrap"), x = w.scrollLeft, y = scrollY; render(); w.scrollLeft = x; scrollTo(0, y); }
+let sheet = null;   // the amount picker, for a habit with an amount
 function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
 function pickDose(h, d) {
   closeSheet();
-  const cfg = P.doseCfg[h], now = (doses[h] || {})[d];
+  const cfg = P.doseCfg[h], now = (doses[h] || {})[d], when = new Date(d + "T12:00:00");
   sheet = document.createElement("div"); sheet.className = "sheet";
-  const when = new Date(d + "T12:00:00");
   sheet.innerHTML = "<p>" + esc(h) + ", " + when.getDate() + " " + MON[when.getMonth()] + (now !== undefined ? ": " + amount(cfg, now) : "") + "</p><div>"
-    + cfg.options.map(v => '<button data-dose="' + v + '" class="' + (v === now ? "on" : "") + '">' + amount(cfg, v) + "</button>").join("")
-    + (now !== undefined ? '<button data-dose="0">Not taken</button>' : "") + '<button data-dose="">Cancel</button></div>';
+    + cfg.options.map(v => '<button type="button" onclick="chose(' + v + ')" class="' + (v === now ? "on" : "") + '">' + amount(cfg, v) + "</button>").join("")
+    + (now !== undefined ? '<button type="button" onclick="chose(0)">Not taken</button>' : "") + '<button type="button" onclick="chose(null)">Cancel</button></div>';
   sheet.dataset.h = h; sheet.dataset.d = d;
   document.body.appendChild(sheet);
 }
-function setDose(h, d, v) {
+function chose(v) {
+  const h = sheet.dataset.h, d = sheet.dataset.d; closeSheet();
+  if (v === null) return;
   const set = sets[h]; doses[h] = doses[h] || {};
   if (v) { doses[h][d] = v; set.add(d); } else { delete doses[h][d]; set.delete(d); }
-  const y = scrollY; render(); scrollTo(0, y);
+  redraw();
   send("scriptable-habit://dose?h=" + encodeURIComponent(h) + "&d=" + d + "&v=" + (v || 0));
 }
-document.addEventListener("click", e => {
-  const db = e.target.closest("button[data-dose]");
-  if (db) { const h = sheet.dataset.h, d = sheet.dataset.d, v = db.dataset.dose; closeSheet(); if (v !== "") setDose(h, d, +v); return; }
-  const b = e.target.closest("button[data-view]");
-  if (b) { view = b.dataset.view; try { store.view = view; } catch (e) {} render(); scrollTo(0, 0); return; }
-  const a = e.target.closest("a[data-d]"); if (!a) return;
-  e.preventDefault();
-  const h = a.dataset.h, d = a.dataset.d, set = sets[h];
+function tap(b) {
+  const h = b.dataset.h, d = b.dataset.d, set = sets[h];
   if (P.doseCfg[h]) { pickDose(h, d); return; }
   set.has(d) ? set.delete(d) : set.add(d);
-  const y = scrollY; render(); scrollTo(0, y);
+  redraw();
   send("scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d);
-});
+}
 render();
-if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView(); }
+// open on today: its column at the right edge (a month label wider than its days can run past it)
+const wrap = document.getElementById("wrap"), last = wrap.querySelector(".dn .today");
+wrap.scrollLeft = last ? last.offsetLeft + last.offsetWidth + 16 - wrap.clientWidth : wrap.scrollWidth;
+if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView({ block: "center" }); }
 </script></body></html>`;
 }
 
