@@ -700,25 +700,45 @@ async function runInner(file, opts) {
     const seeded = files["/docs/habit-grid.json"];
     const db = () => JSON.parse(files["/docs/habit-grid.json"]);
     files["/docs/habit-grid.json"] = "{}";
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [1], expect: {
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [2], expect: {
       "picking 30 mg ticks today with that dose": () => db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === 30,
-      "the choices are the doses, then Other": ({ sheetLabels }) => sheetLabels.slice(0, 7).join() === "20 mg,30 mg,40 mg,50 mg,60 mg,70 mg,Other…",
+      "the choices are the doses, then Other": ({ sheetLabels }) => sheetLabels.slice(0, 8).join() === "10 mg,20 mg,30 mg,40 mg,50 mg,60 mg,70 mg,Other…",
     }, note: "dose" });
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [6], typed: "45", expect: {
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [7], typed: "45", expect: {
       "Other… takes a typed dose": () => db().__doses.Vyvanse[k] === 45 && db().Vyvanse.filter(x => x === k).length === 1,
     }, note: "typed dose" });
     await run("tracker.js", { family: "large", clock: noon, expect: {
       "the tracker shows the latest dose": ({ text }) => /^Vyvanse\s+1 day · 45 mg$/m.test(text),
     }, note: "dose line" });
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [8], expect: {
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [9], expect: {
       "the choices now start with the last dose, then Not taken unticks": ({ sheetLabels }) => /^✓ 45 mg$/.test(sheetLabels[0]) && !db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === undefined,
     }, note: "not taken" });
-    await run("overview.js", { inApp: true, clock: noon, query: { menu: "1" }, sheets: [5, 2, -1], token: "tok", expect: {
+    await run("overview.js", { inApp: true, clock: noon, query: { menu: "1" }, sheets: [5, 3, -1], token: "tok", expect: {
       "the tick menu asks the dose too, and lists it": ({ sheetLabels }) => db().__doses.Vyvanse[k] === 40 && sheetLabels.includes("✓ Vyvanse 40 mg"),
     }, note: "dose from the menu" });
     await run("tracker.js", { inApp: true, clock: noon, webTaps: [`scriptable-habit://dose?h=Vyvanse&d=${k}&v=60`], expect: {
       "the history page can set a dose": () => db().__doses.Vyvanse[k] === 60 && db().Vyvanse.includes(k),
     }, note: "dose from the history" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Coffee" }, sheets: [1], expect: {
+      "coffee asks how many and saves 2 cups": ({ sheetLabels }) => db().__doses.Coffee[k] === 2 && sheetLabels.slice(0, 2).join() === "1 cup,2 cups",
+    }, note: "coffee" });
+    await run("tracker.js", { family: "large", clock: noon, expect: {
+      "the boxes show the amount: 60 mg of Vyvanse is 6, 2 coffees is 2": ({ widget }) => {
+        const imgs = []; const all = n => { if (n.image) imgs.push(n.image.drawn); (n.children || []).forEach(all); }; all(widget);
+        const last = a => a.slice(-2).join(" ");
+        return imgs.some(a => last(a) === "■ 6") && imgs.some(a => last(a) === "■ 2");
+      },
+      "coffee's line says cups": ({ text }) => /^Coffee\s+1 day · 2 cups$/m.test(text),
+    }, note: "amounts in boxes" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [0], expect: {
+      "sleep aid asks how many": () => db().__doses["Sleep aid"][k] === 1,
+    }, note: "sleep aid" });
+    await run("tracker.js", { family: "large", clock: noon, param: "Sleep aid", expect: {
+      "one sleep aid is a plain filled box, no number": ({ widget }) => {
+        const imgs = []; const all = n => { if (n.image) imgs.push(n.image.drawn); (n.children || []).forEach(all); }; all(widget);
+        return imgs.length === 1 && imgs[0][imgs[0].length - 1] === "■" && !imgs[0].some(x => /\d/.test(x));
+      },
+    }, note: "one is plain" });
     files["/docs/habit-grid.json"] = seeded;
   }
   await run("update.js", { inApp: true });
