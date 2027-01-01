@@ -107,8 +107,8 @@ async function runInner(file, opts) {
     DrawContext: class {
       constructor() { this.drawn = []; this.font = null; }
       setTextAlignedCenter() {} setTextAlignedRight() {} setTextColor() {} setFont(f) { this.font = f; }
-      setFillColor() {} setStrokeColor() {} setLineWidth() {}
-      fillRect(r) { this.box(r, "■"); } strokeRect(r) { this.box(r, "□"); }
+      setFillColor(c) { this.fill = c; } setStrokeColor() {} setLineWidth() {}
+      fillRect(r) { this.box(r, this.fill && this.fill.alpha < 1 ? "□" : "■"); } strokeRect(r) { this.box(r, "□"); }
       box(r, c) {
         if (r.x < -0.01 || r.x + r.width > this.size.width + 0.01) throw new Error(`box at ${r.x} is outside the ${this.size.width} pt picture`);
         this.drawn.push(c);
@@ -635,13 +635,20 @@ async function runInner(file, opts) {
   await run("today.js", { inApp: true });
   for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
   await run("tracker.js", { family: "large", expect: {
-    "the date sign and initials, then one row per habit with its count": ({ text }) => { const l = text.split("\n"); return /^[A-Z][a-z]{2} \d\d\.\d\d\s/.test(l[0]) && /^Anki\s/.test(l[1]) && /^Gratitude\s/.test(l[4]); },
-    "a habit's name fixes earlier days, its boxes tick today": ({ widget }) => {
+    "a header, then each habit's name and days over its 28 squares in two rows, then today": ({ text }) => {
+      const l = text.split("\n");
+      return /^Habits\s+■\s+4 weeks$/.test(l[0]) && /^Anki\s+\d+ days?$/.test(l[1]) && (l[2].match(/[■□]/g) || []).length === 28
+        && /^Gratitude/.test(l[7]) && /^Today \d of 4$/.test(l[l.length - 1]);
+    },
+    "a habit's name fixes earlier days, its squares tick today, the header opens the history": ({ widget }) => {
       const all = n => [n, ...(n.children || []).flatMap(all)];
       const urls = all(widget).filter(n => n.url).map(n => n.url);
-      return urls.some(u => u.endsWith("?days=Anki")) && urls.some(u => u.endsWith("?habit=Anki"));
+      return urls.some(u => u.endsWith("?days=Anki")) && urls.some(u => u.endsWith("?habit=Anki")) && urls.some(u => u.endsWith("?history=1"));
     },
   }, note: "all habits" });
+  await run("tracker.js", { family: "medium", param: "meditate, Anki, nope", expect: {
+    "the Parameter picks habits and their order": ({ text }) => { const l = text.split("\n"); return /^Meditate/.test(l[0]) && /^Anki/.test(l[2]) && l.length === 4; },
+  }, note: "chosen habits" });
   {
     const before = files["/docs/habit-grid.json"];
     await run("tracker.js", { inApp: true, query: { habit: "Gratitude" }, expect: {
@@ -661,23 +668,21 @@ async function runInner(file, opts) {
     }, note: "history" });
     files["/docs/habit-grid.json"] = before;
   }
-  await run("tracker.js", { family: "large", expect: {
-    "tapping the date opens the history": ({ widget }) => widget.children[0].url && widget.children[0].url.endsWith("?history=1"),
-  }, note: "date tap" });
-  const noon = new Date(); noon.setHours(12, 0, 0, 0);
-  const noonKey = `${noon.getFullYear()}-${String(noon.getMonth() + 1).padStart(2, "0")}-${String(noon.getDate()).padStart(2, "0")}`;
-  const seeded = files["/docs/habit-grid.json"];
-  files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [noonKey] });
-  for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, param: "anki", clock: noon, expect: {
-    "one habit: its sign, then rows of squares": ({ text }) => { const l = text.split("\n"); return /^Anki/.test(l[0]) && l.length > 3 && l.slice(1).every(x => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)?[\s■□]*$/.test(x)); },
-    "today is ticked in the first row": ({ text }) => text.split("\n")[1].includes("■"),
-    "tapping it opens the history at that habit": ({ widget }) => /\?history=1&habit=Anki$/.test(widget.url || ""),
-  }, note: "one habit" });
-  files["/docs/habit-grid.json"] = seeded;
+  {
+    const noon = new Date(); noon.setHours(12, 0, 0, 0);
+    const k = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const old = new Date(noon); old.setDate(old.getDate() - 27);
+    const seeded = files["/docs/habit-grid.json"];
+    files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [k(noon), k(old)] });
+    for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, clock: noon, expect: {
+      "oldest first, today last: the first and last squares are filled, the count says 2": ({ text }) => {
+        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x)), sq = l[i + 1].replace(/\s/g, "");
+        return /2 days$/.test(l[i]) && sq.length === 28 && sq[0] === "■" && sq[27] === "■" && !sq.slice(1, 27).includes("■");
+      },
+    }, note: "28 days" });
+    files["/docs/habit-grid.json"] = seeded;
+  }
   await run("tracker.js", { family: "medium", param: "Nope", expect: { "an unknown habit says so": ({ text }) => /No habit called Nope/.test(text) }, note: "unknown habit" });
-  await run("tracker.js", { inApp: true, query: { history: "1", habit: "Meditate" }, expect: {
-    "the history opens at that habit, with the three views": ({ web }) => web.shown && web.html.includes('"focus":"Meditate"') && /"Habits", "Months", "Weeks"/.test(web.html),
-  }, note: "history at a habit" });
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);
