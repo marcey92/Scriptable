@@ -720,6 +720,15 @@ async function runInner(file, opts) {
       "picking 30 mg ticks today with that dose": () => db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === 30,
       "the choices are the doses, then Other": ({ sheetLabels }) => sheetLabels.slice(0, 8).join() === "10 mg,20 mg,30 mg,40 mg,50 mg,60 mg,70 mg,Other…",
     }, note: "dose" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [2, 5], expect: {
+      "then it asks the time, 5am to 1pm every half hour, and saves it": ({ sheetLabels }) => {
+        const times = sheetLabels.filter(l => /(am|pm)( \(last\))?$/.test(l));
+        return times.length === 17 && times[0] === "5am" && times[1] === "5:30am" && times[14] === "12pm" && times[16] === "1pm" && db().__times.Vyvanse[k] === "07:30";
+      },
+    }, note: "vyvanse time" });
+    await run("overview.js", { inApp: true, clock: noon, query: { menu: "1" }, sheets: [-1], token: "tok", expect: {
+      "the menu shows the time after the dose": ({ sheetLabels }) => sheetLabels.includes("✓ Vyvanse 30 mg at 7:30am"),
+    }, note: "vyvanse time in menu" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [7], typed: "45", expect: {
       "Other… takes a typed dose": () => db().__doses.Vyvanse[k] === 45 && db().Vyvanse.filter(x => x === k).length === 1,
     }, note: "typed dose" });

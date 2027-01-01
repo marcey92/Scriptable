@@ -8,7 +8,7 @@ const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyv
 // `per`: the number drawn in the habit's box is the amount divided by this (Vyvanse 30 mg shows 3).
 // `plural`: the unit takes an s after 1 ("2 times"). `hideOne`: a box shows its number only above 1.
 const DOSES = {
-  Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10 },
+  Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10, times: true },
   Vape:        { unit: "time", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
   Coffee:      { unit: "time", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
 };
@@ -91,6 +91,33 @@ function setDose(data, h, d, v) {
   data[h] = list;
   save(data);
 }
+// the time taken, for a habit with `times`: 5am to 1pm every half hour, saved as "07:30" in data.__times
+const TIMES = Array.from({ length: 17 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+function timeText(t) {   // "07:30" → "7:30am", "12:00" → "12pm"
+  const [H, M] = t.split(":").map(Number), h12 = H % 12 || 12;
+  return `${h12}${M ? ":" + String(M).padStart(2, "0") : ""}${H < 12 ? "am" : "pm"}`;
+}
+function timeOn(data, h, d) { return ((data.__times || {})[h] || {})[key(d)] || null; }
+function lastTime(data, h, d = habitNow()) {
+  const m = (data.__times || {})[h] || {}, k = key(d);
+  const past = Object.keys(m).filter(x => x < k).sort();
+  return past.length ? m[past[past.length - 1]] : null;
+}
+function setTime(data, h, d, t) {
+  data.__times = data.__times || {}; data.__times[h] = data.__times[h] || {};
+  if (t === null) delete data.__times[h][key(d)]; else data.__times[h][key(d)] = t;
+  save(data);
+}
+async function askTime(data, h, d) {
+  const now = timeOn(data, h, d), last = lastTime(data, h, d);
+  const a = new Alert();
+  a.title = `${h}: what time?`;
+  a.message = now ? `Taken at ${timeText(now)}` : last ? `Last time: ${timeText(last)}` : "";
+  TIMES.forEach(t => a.addAction((t === now ? "✓ " : "") + timeText(t) + (t === last && !now ? " (last)" : "")));
+  a.addCancelAction("Skip");
+  const i = await a.presentSheet();
+  if (i >= 0 && i < TIMES.length) setTime(data, h, d, TIMES[i]);
+}
 const doseText = (h, v) => `${v} ${DOSES[h].unit}${DOSES[h].plural && v !== 1 ? "s" : ""}`;
 // the number in the habit's box: 30 mg of Vyvanse → "3", 2 coffees → "2"
 // (empty for 1 of a `hideOne` habit)
@@ -99,7 +126,8 @@ const boxNumber = (h, v) => { const n = Math.round(v / (DOSES[h].per || 1)); ret
 function label(data, h, d, text = h) {
   if (!isDone(data, h, d)) return text;
   const v = hasDose(h) ? doseOn(data, h, d) : null;
-  return `✓ ${text}${v !== null ? " " + doseText(h, v) : ""}`;
+  const t = hasDose(h) && DOSES[h].times ? timeOn(data, h, d) : null;
+  return `✓ ${text}${v !== null ? " " + doseText(h, v) : ""}${t ? " at " + timeText(t) : ""}`;
 }
 
 // tick or untick a habit on a day; a habit with a dose asks how much
@@ -117,7 +145,7 @@ async function tap(data, h, d = habitNow()) {
   a.addCancelAction("Cancel");
   const i = await a.presentSheet();
   if (i === -1) return;
-  if (i < opts.length) return setDose(data, h, d, opts[i]);
+  if (i < opts.length) { setDose(data, h, d, opts[i]); if (cfg.times) await askTime(data, h, d); return; }
   if (i === opts.length) {
     const t = new Alert();
     t.title = `${h}: dose in ${cfg.unit}`;
@@ -125,10 +153,11 @@ async function tap(data, h, d = habitNow()) {
     t.addAction("Save"); t.addCancelAction("Cancel");
     if (await t.present() === -1) return;
     const v = parseFloat(String(t.textFieldValue(0)).replace(",", "."));
-    if (v > 0) setDose(data, h, d, v);
+    if (v > 0) { setDose(data, h, d, v); if (cfg.times) await askTime(data, h, d); }
     return;
   }
   setDose(data, h, d, null);   // "Not taken"
+  if (cfg.times && timeOn(data, h, d)) setTime(data, h, d, null);
 }
 
 // ---- tick-off menu (tap the header, or run the script in the app) ----
