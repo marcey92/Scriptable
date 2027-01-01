@@ -635,9 +635,9 @@ async function runInner(file, opts) {
   await run("today.js", { inApp: true });
   for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
   await run("tracker.js", { family: "large", expect: {
-    "each habit's name and days, then its boxes across the width, all four habits": ({ text }) => {
-      const l = text.split("\n");
-      return /^Anki\s+\d+ days?$/.test(l[0]) && (l[1].match(/[■□]/g) || []).length % 20 === 0 && /^Gratitude/.test(l[6]) && l.length === 8;
+    "each habit's name and days, then its boxes across the width, every habit": ({ text }) => {
+      const l = text.split("\n"), n = fs.readFileSync(path.join(root, "lib-habits.js"), "utf8").match(/^const HABITS = \[(.*)\];/m)[1].split(",").length;
+      return /^Anki\s+\d+ days?$/.test(l[0]) && (l[1].match(/[■□]/g) || []).length % 20 === 0 && /^Gratitude/.test(l[6]) && l.length === 2 * n;
     },
     "a habit's name fixes earlier days, its squares tick today, the header opens the history": ({ widget }) => {
       const all = n => [n, ...(n.children || []).flatMap(all)];
