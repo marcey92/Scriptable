@@ -20,9 +20,16 @@ const lists = () => (args.widgetParameter || "").split(",").map(x => x.trim()).f
 
 // ---- loading ----
 // returns { items: [{ id, title, list, due, timed, overdue, today }] } or { error }
-async function load(names = lists()) {
+// `opts.all`: every incomplete reminder, later dates included; `opts.hidden`: list titles to leave out
+async function load(names = lists(), opts = {}) {
   try {
-    let cals = [];
+    let cals = [], order = [];
+    const hidden = new Set((opts.hidden || []).map(t => t.toLowerCase()));
+    if (names.length || hidden.size || opts.all) {
+      const all = await Calendar.forReminders();
+      order = all.map(c => c.title);
+      if (!names.length && hidden.size) { cals = all.filter(c => !hidden.has(c.title.toLowerCase())); if (!cals.length) return { error: "Every list is hidden: run the script to choose" }; }
+    }
     if (names.length) {
       const all = await Calendar.forReminders();
       const wanted = names.map(n => n.toLowerCase());
@@ -37,9 +44,10 @@ async function load(names = lists()) {
       const overdue = !!due && (timed ? due < now : due < S.dayStart(0));
       return { id: r.identifier, title: r.title || "", list: (r.calendar && r.calendar.title) || "", due, timed, overdue, today: !!due && due < end && !overdue,
                created: r.creationDate ? r.creationDate.getTime() : 0 };
-    }).filter(it => it.due ? it.overdue || it.today : UNDATED);   // nothing from days still to come
+    }).filter(it => opts.all || (it.due ? it.overdue || it.today : UNDATED));   // unless all: nothing from days still to come
     items.sort((a, b) => (!a.due - !b.due) || (a.due && b.due ? a.due - b.due : b.created - a.created));
-    return { items };
+    if (names.length) order = names;
+    return { items, order };
   } catch (e) { return { error: "Open Scriptable to allow Reminders access" }; }
 }
 
@@ -93,6 +101,40 @@ function drawRows(w, W, data, n, small = false) {
   }
 }
 
+// kept together by list (the Today widget): each list's reminders in the usual order (overdue, today,
+// later dates, then undated newest first), the lists in the Reminders app's order (or the Parameter's).
+// Each row ends with its list's first three letters, as on the Reminders widget, when more than one list shows.
+function drawGrouped(w, W, data, n, small = false) {
+  if (data.error || !data.items.length) return drawRows(w, W, data, n, small);
+  const rank = t => { const i = (data.order || []).findIndex(o => o.toLowerCase() === t.toLowerCase()); return i < 0 ? 999 : i; };
+  const lists = [...new Set(data.items.map(it => it.list))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  drawRows(w, W, { items: lists.flatMap(l => data.items.filter(it => it.list === l)) }, n, small);
+}
+
+// ---- which lists the Today widget shows (its own choice, made by running it in the app) ----
+const hiddenFm = FileManager.local();
+const hiddenPath = hiddenFm.joinPath(hiddenFm.documentsDirectory(), "swiss-today-hidden-lists.json");
+function hiddenLists() {
+  try { return hiddenFm.fileExists(hiddenPath) ? JSON.parse(hiddenFm.readString(hiddenPath)) : []; } catch (e) { return []; }
+}
+// a menu of every Reminders list, ✓ for shown; tap to hide or show, Done to finish
+async function chooseLists() {
+  let all = [];
+  try { all = await Calendar.forReminders(); } catch (e) { return; }
+  const hidden = new Set(hiddenLists());
+  while (true) {
+    const a = new Alert();
+    a.title = "Reminders lists in the Today widget";
+    for (const c of all) a.addAction((hidden.has(c.title) ? "   " : "✓ ") + c.title);
+    a.addCancelAction("Done");
+    const i = await a.presentSheet();
+    if (i === -1) break;
+    const t = all[i].title;
+    if (hidden.has(t)) hidden.delete(t); else hidden.add(t);
+    try { hiddenFm.writeString(hiddenPath, JSON.stringify([...hidden])); } catch (e) {}
+  }
+}
+
 // ---- Lock Screen ----
 function lockLines(data, max) {
   if (data.error) return [data.error];
@@ -107,4 +149,4 @@ function buildLockRect(data) {
 }
 const dueCount = data => data.error ? 0 : data.items.filter(it => it.overdue || it.today).length;
 
-module.exports = { TITLE, REMINDERS_URL, load, headRight, drawRows, lockLines, buildLockRect, dueCount };
+module.exports = { TITLE, REMINDERS_URL, load, drawGrouped, hiddenLists, chooseLists, headRight, drawRows, lockLines, buildLockRect, dueCount };
