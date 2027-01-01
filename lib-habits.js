@@ -6,11 +6,11 @@ const S = importModule("swiss");
 const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse", "Vape", "Coffee", "Sleep aid"];
 // habits that also record an amount: ticking one asks how much (the choices, or "Other…" to type it).
 // `per`: the number drawn in the habit's box is the amount divided by this (Vyvanse 30 mg shows 3).
-// `plural`: the unit takes an s after 1 ("2 cups"). `hideOne`: a box shows its number only above 1.
+// `plural`: the unit takes an s after 1 ("2 times"). `hideOne`: a box shows its number only above 1.
 const DOSES = {
   Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10 },
   Vape:        { unit: "time", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
-  Coffee:      { unit: "cup", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
+  Coffee:      { unit: "time", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
   "Sleep aid": { unit: "tablet", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
 };
 // the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
@@ -305,7 +305,14 @@ const P = ${payload};
 const sets = Object.fromEntries(P.habits.map(h => [h, new Set(P.data[h])]));
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const VIEWS = ["Habits", "Months", "Weeks"];
-let view = VIEWS.includes(localStorage.view) ? localStorage.view : "Habits";
+// the last view, where the page may keep it (a page Scriptable loads from text may not have storage)
+const store = (() => { try { localStorage.setItem("t", "1"); return localStorage; } catch (e) { return {}; } })();
+let view = VIEWS.includes(store.view) ? store.view : "Habits";
+// taps go back to the script through an outbox it collects (see showHistory), not by opening links
+const outbox = []; let waiter = null;
+function send(url) { outbox.push(url); flush(); }
+function flush() { if (waiter && outbox.length) { const w = waiter; waiter = null; w(JSON.stringify(outbox.splice(0))); } }
+window.__next = cb => { waiter = cb; flush(); };
 if (P.focus) view = "Habits";
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -386,20 +393,20 @@ function setDose(h, d, v) {
   const set = sets[h]; doses[h] = doses[h] || {};
   if (v) { doses[h][d] = v; set.add(d); } else { delete doses[h][d]; set.delete(d); }
   const y = scrollY; render(); scrollTo(0, y);
-  location.href = "scriptable-habit://dose?h=" + encodeURIComponent(h) + "&d=" + d + "&v=" + (v || 0);
+  send("scriptable-habit://dose?h=" + encodeURIComponent(h) + "&d=" + d + "&v=" + (v || 0));
 }
 document.addEventListener("click", e => {
   const db = e.target.closest("button[data-dose]");
   if (db) { const h = sheet.dataset.h, d = sheet.dataset.d, v = db.dataset.dose; closeSheet(); if (v !== "") setDose(h, d, +v); return; }
   const b = e.target.closest("button[data-view]");
-  if (b) { view = localStorage.view = b.dataset.view; render(); scrollTo(0, 0); return; }
+  if (b) { view = b.dataset.view; try { store.view = view; } catch (e) {} render(); scrollTo(0, 0); return; }
   const a = e.target.closest("a[data-d]"); if (!a) return;
   e.preventDefault();
   const h = a.dataset.h, d = a.dataset.d, set = sets[h];
   if (P.doseCfg[h]) { pickDose(h, d); return; }
   set.has(d) ? set.delete(d) : set.add(d);
   const y = scrollY; render(); scrollTo(0, y);
-  location.href = "scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d;
+  send("scriptable-habit://toggle?h=" + encodeURIComponent(h) + "&d=" + d);
 });
 render();
 if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.scrollIntoView(); }
@@ -407,6 +414,7 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 }
 
 // ---- the log: every habit's recent days (the tracker widget), filling the whole widget ----
+// (below: the name above the boxes; with many habits the name and count go beside them instead)
 //   Anki                                    46 days    <- name, days done of those shown
 //   ■ ■ □ ■ ■ ■ □ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■            <- the overview's boxes (12 pt every 15 pt),
 //   ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ ■ □ ■ ■               as many to a line as the width takes,
@@ -414,25 +422,37 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 // Every habit that fits with at least one line is shown (the Parameter can choose); then each gets as many
 // lines as the height allows, and what's left is shared out between the habits.
 // Taps: a habit's name fixes earlier days, its boxes tick today; the rest of the widget opens the history.
-const LOG_GAP = 2;   // least space between habits
-function drawLog(w, g, data, habits, runURL) {
+const LOG_GAP = 2;      // least space between habits
+const SIDE_KEY = 76;   // the name column beside the boxes ("Cold shower" in semibold needs about 70)
+// Two ways to set a habit: its name on a line above the boxes (as in an activity log), or its name and
+// count in a column beside them (no line of its own). The widget takes whichever shows more days, the name
+// above when they tie: large with 4 habits gets 80 days either way, with 9 the side layout gets 30, not 20.
+function logPlan(g, n, side) {
   const W = g.W, H = g.H - 2;   // 2 pt short of the slot, as measured on the phone
-  const perLine = Math.floor((W + S.M - GRID_BOX) / S.M);   // the last box needs 12 pt, not 15
-  const blockH = lines => S.M + lines * S.M;
-  const fitsWith = (n, lines) => n * blockH(lines) + (n - 1) * LOG_GAP <= H;
-  let n = Math.min(habits.length, Math.max(1, Math.floor((H + LOG_GAP) / (blockH(1) + LOG_GAP))));
-  let lines = 1;
-  while (fitsWith(n, lines + 1)) lines++;
-  const shown = habits.slice(0, n);
+  const boxesW = side ? W - SIDE_KEY : W;
+  const perLine = Math.floor((boxesW + S.M - GRID_BOX) / S.M);   // the last box needs 12 pt, not 15
+  const blockH = lines => (side ? 0 : S.M) + lines * S.M;
+  const minLines = side ? 2 : 1;   // beside the boxes, the name and count need two lines
+  const fits = lines => n * blockH(lines) + (n - 1) * LOG_GAP <= H;
+  if (perLine < 1 || !fits(minLines)) return null;
+  let lines = minLines;
+  while (fits(lines + 1)) lines++;
   const gap = n < 2 ? 0 : Math.floor((H - n * blockH(lines)) / (n - 1));
-  const nDays = lines * perLine, t = habitNow(), days = [];
+  return { side, perLine, lines, gap, days: lines * perLine };
+}
+function drawLog(w, g, data, habits, runURL) {
+  const W = g.W, H = g.H - 2;
+  // every habit that fits with the name above and one line (the least a habit can take)
+  const n = Math.min(habits.length, Math.max(1, Math.floor((H + LOG_GAP) / (2 * S.M + LOG_GAP))));
+  const shown = habits.slice(0, n);
+  const above = logPlan(g, n, false), side = logPlan(g, n, true);
+  const plan = side && (!above || side.days > above.days) ? side : above;
+  const { perLine, lines, gap } = plan, nDays = plan.days, boxesW = perLine * S.M;
+  const t = habitNow(), days = [];
   for (let i = nDays - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); days.push(d); }
-  const boxesW = perLine * S.M;
   shown.forEach((h, j) => {
     const done = days.filter(d => isDone(data, h, d)).length;
-    const right = `${done} day${done === 1 ? "" : "s"}`;   // amounts show in the boxes, not here
-    S.gRow(w, W, [{ text: h, font: S.F.key }, { text: right, w: Math.ceil(right.length * 6.4) + 12, right: true }])
-      .url = `${runURL}?days=${encodeURIComponent(h)}`;
+    const count = `${done} day${done === 1 ? "" : "s"}`;
     const ctx = new DrawContext();
     ctx.size = new Size(boxesW, lines * S.M); ctx.opaque = false; ctx.respectScreenScale = true;
     ctx.setTextAlignedCenter(); ctx.setTextColor(S.BG);
@@ -442,16 +462,31 @@ function drawLog(w, g, data, habits, runURL) {
       ctx.fillRect(new Rect(x, y, GRID_BOX, GRID_BOX));
       // an amount habit: the number in its filled box, navy on white
       const v = hasDose(h) ? doseOn(data, h, d) : null;
-      const t = v !== null ? boxNumber(h, v) : "";
-      if (t) {
-        ctx.setFont(Font.boldSystemFont(t.length > 1 ? 7 : 9));
-        ctx.drawTextInRect(t, new Rect(x, y + (t.length > 1 ? 2 : 0.5), GRID_BOX, GRID_BOX));
+      const txt = v !== null ? boxNumber(h, v) : "";
+      if (txt) {
+        ctx.setFont(Font.boldSystemFont(txt.length > 1 ? 7 : 9));
+        ctx.drawTextInRect(txt, new Rect(x, y + (txt.length > 1 ? 2 : 0.5), GRID_BOX, GRID_BOX));
       }
     });
-    const b = w.addStack(); b.size = new Size(W, lines * S.M);
-    b.url = `${runURL}?habit=${encodeURIComponent(h)}`;
-    const img = b.addImage(ctx.getImage()); img.imageSize = new Size(boxesW, lines * S.M);
-    b.addSpacer();
+    const boxes = (parent, width) => {
+      const b = parent.addStack(); b.size = new Size(width, lines * S.M);
+      b.url = `${runURL}?habit=${encodeURIComponent(h)}`;
+      const img = b.addImage(ctx.getImage()); img.imageSize = new Size(boxesW, lines * S.M);
+      b.addSpacer();
+    };
+    if (plan.side) {
+      const row = w.addStack(); row.size = new Size(W, lines * S.M); row.spacing = 0; row.topAlignContent();
+      const key = row.addStack(); key.layoutVertically(); key.size = new Size(SIDE_KEY, lines * S.M);
+      key.url = `${runURL}?days=${encodeURIComponent(h)}`;
+      S.gCell(key, { text: h, w: SIDE_KEY, font: S.F.key }, S.M);
+      S.gCell(key, { text: count, w: SIDE_KEY }, S.M);
+      key.addSpacer();
+      boxes(row, W - SIDE_KEY);
+    } else {
+      S.gRow(w, W, [{ text: h, font: S.F.key }, { text: count, w: Math.ceil(count.length * 6.4) + 12, right: true }])
+        .url = `${runURL}?days=${encodeURIComponent(h)}`;
+      boxes(w, W);
+    }
     if (j < n - 1) w.addSpacer(gap);
   });
 }
@@ -476,11 +511,19 @@ function historyRequest(data, url) {
   return false;
 }
 
+// the page shows while the script waits for its taps: each wait asks the page for what it has sent
+// (evaluateJavaScript with a callback: the page calls completion() when there is something), until the
+// page is closed
 async function showHistory(data, focus = null) {
   const wv = new WebView();
   wv.shouldAllowRequest = req => historyRequest(data, req.url);
   await wv.loadHTML(historyHTML(data, HABITS, key(habitNow()), habitNamed(focus)));
-  await wv.present(true);
+  const closed = wv.present(true).then(() => null);
+  while (true) {
+    const got = await Promise.race([wv.evaluateJavaScript("__next(completion)", true).catch(() => null), closed]);
+    if (got === null || got === undefined) break;
+    for (const url of JSON.parse(got)) historyRequest(data, url);
+  }
 }
 
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));

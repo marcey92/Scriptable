@@ -60,6 +60,14 @@ function height(w) {
   }
   return h;
 }
+// a tracker habit as the test text shows it, in either layout: name above ("Anki  2 days" then the boxes)
+// or beside ("Anki", then "2 days  ■ □ …"). Returns { count, boxes } or null.
+function habitIn(text, name) {
+  const l = text.split("\n"), i = l.findIndex(x => x === name || x.startsWith(name + "  "));
+  if (i < 0) return null;
+  const both = l[i] + "  " + l[i + 1], m = /(\d+) days?/.exec(both);
+  return { count: m ? +m[1] : null, boxes: l[i + 1].replace(/[^■□]/g, ""), plain: !both.includes("·") };
+}
 function describe(node) {
   if (node instanceof Text) return node.text;
   if (node.spacer !== undefined) return null;
@@ -138,7 +146,15 @@ async function runInner(file, opts) {
     },
     WebView: class {
       async loadHTML(h) { web.html = h; }
-      async present() { web.shown = true; for (const u of opts.webTaps || []) web.allowed.push(this.shouldAllowRequest({ url: u })); }
+      // the page stays up until its taps are handed over, then closes
+      present() { web.shown = true; return new Promise(r => { this.close = r; if (!(opts.webTaps || []).length) setTimeout(r, 0); }); }
+      async evaluateJavaScript(js, cb) {
+        web.evaluated = js;
+        const taps = (opts.webTaps || []).splice(0);
+        if (!taps.length) return new Promise(() => {});
+        setTimeout(() => this.close(), 0);
+        return JSON.stringify(taps);
+      }
     },
     Alert: class {
       addAction(t) { (this.actions = this.actions || []).push(t); sheetLabels.push(t); } addCancelAction() {} addDestructiveAction(t) { this.addAction(t); }
@@ -638,8 +654,9 @@ async function runInner(file, opts) {
   for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
   await run("tracker.js", { family: "large", expect: {
     "each habit's name and days, then its boxes across the width, every habit": ({ text }) => {
-      const l = text.split("\n"), n = fs.readFileSync(path.join(root, "lib-habits.js"), "utf8").match(/^const HABITS = \[(.*)\];/m)[1].split(",").length;
-      return /^Anki\s+\d+ days?$/.test(l[0]) && (l[1].match(/[■□]/g) || []).length % 20 === 0 && /^Gratitude/.test(l[6]) && l.length === 2 * n;
+      const names = fs.readFileSync(path.join(root, "lib-habits.js"), "utf8").match(/^const HABITS = \[(.*)\];/m)[1].split(",").map(x => x.trim().slice(1, -1));
+      const hs = names.map(nm => habitIn(text, nm));
+      return hs.every(x => x && x.count !== null && x.boxes.length >= 20) && new Set(hs.map(x => x.boxes.length)).size === 1 && text.split("\n").length === 2 * names.length;
     },
     "a habit's name fixes earlier days, its squares tick today, the header opens the history": ({ widget }) => {
       const all = n => [n, ...(n.children || []).flatMap(all)];
@@ -663,9 +680,9 @@ async function runInner(file, opts) {
     const old = new Date(); old.setHours(12); old.setDate(old.getDate() - 75);
     const oldKey = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, "0")}-${String(old.getDate()).padStart(2, "0")}`;
     files["/docs/habit-grid.json"] = JSON.stringify({ Meditate: [oldKey] });
-    await run("tracker.js", { inApp: true, webTaps: ["about:blank", `scriptable-habit://toggle?h=Anki&d=${oldKey}`, `scriptable-habit://toggle?h=Meditate&d=${oldKey}`], expect: {
+    await run("tracker.js", { inApp: true, webTaps: [`scriptable-habit://toggle?h=Anki&d=${oldKey}`, `scriptable-habit://toggle?h=Meditate&d=${oldKey}`], expect: {
       "running it in the app opens the history page with every habit and its ticks": ({ web }) => web.shown && web.html.includes('"Gratitude"') && web.html.includes(oldKey),
-      "the page loads; its tap links are caught, not opened": ({ web }) => web.allowed.join() === "true,false,false",
+      "the script collects the page's taps through its outbox": ({ web }) => web.evaluated === "__next(completion)",
       "a tap on a day 75 days back ticks or unticks that day": ({ files }) => { const d = JSON.parse(files["/docs/habit-grid.json"]); return d.Anki.includes(oldKey) && !d.Meditate.includes(oldKey); },
     }, note: "history" });
     files["/docs/habit-grid.json"] = before;
@@ -678,10 +695,9 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [k(noon), k(old)] });
     for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, clock: noon, expect: {
       "oldest first, today last: today is the last box, 13 days back the 14th from the end, the count says 2": ({ text }) => {
-        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x)), sq = l[i + 1].replace(/[^■□]/g, "");
+        const a = habitIn(text, "Anki"), sq = a.boxes, want = sq.length >= 14 ? 2 : 1;
         const ok14 = sq.length < 14 || sq[sq.length - 14] === "■";
-        return /\d days?$/.test(l[i]) && sq[sq.length - 1] === "■" && ok14 && (sq.match(/■/g) || []).length === (sq.length >= 14 ? 2 : 1)
-          && new RegExp((sq.length >= 14 ? 2 : 1) + " days?$").test(l[i]);
+        return sq[sq.length - 1] === "■" && ok14 && (sq.match(/■/g) || []).length === want && a.count === want;
       },
     }, note: "order" });
     files["/docs/habit-grid.json"] = seeded;
@@ -708,7 +724,7 @@ async function runInner(file, opts) {
       "Other… takes a typed dose": () => db().__doses.Vyvanse[k] === 45 && db().Vyvanse.filter(x => x === k).length === 1,
     }, note: "typed dose" });
     await run("tracker.js", { family: "large", clock: noon, expect: {
-      "the tracker shows days only": ({ text }) => /^Vyvanse\s+1 day$/m.test(text),
+      "the tracker shows days only": ({ text }) => { const v = habitIn(text, "Vyvanse"); return v.count === 1 && v.plain; },
     }, note: "dose line" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [9], expect: {
       "the choices now start with the last dose, then Not taken unticks": ({ sheetLabels }) => /^✓ 45 mg$/.test(sheetLabels[0]) && !db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === undefined,
@@ -720,7 +736,7 @@ async function runInner(file, opts) {
       "the history page can set a dose": () => db().__doses.Vyvanse[k] === 60 && db().Vyvanse.includes(k),
     }, note: "dose from the history" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Coffee" }, sheets: [1], expect: {
-      "coffee asks how many and saves 2 cups": ({ sheetLabels }) => db().__doses.Coffee[k] === 2 && sheetLabels.slice(0, 2).join() === "1 cup,2 cups",
+      "coffee asks how many and saves 2 times": ({ sheetLabels }) => db().__doses.Coffee[k] === 2 && sheetLabels.slice(0, 2).join() === "1 time,2 times",
     }, note: "coffee" });
     await run("tracker.js", { family: "large", clock: noon, expect: {
       "the boxes show the amount: 60 mg of Vyvanse is 6, 2 coffees is 2": ({ widget }) => {
@@ -728,7 +744,7 @@ async function runInner(file, opts) {
         const last = a => a.slice(-2).join(" ");
         return imgs.some(a => last(a) === "■ 6") && imgs.some(a => last(a) === "■ 2");
       },
-      "coffee's line says days only": ({ text }) => /^Coffee\s+1 day$/m.test(text),
+      "coffee's line says days only": ({ text }) => { const c = habitIn(text, "Coffee"); return c.count === 1 && c.plain; },
     }, note: "amounts in boxes" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vape" }, sheets: [0], expect: {
       "Vape asks how many": () => db().__doses.Vape[k] === 1,
