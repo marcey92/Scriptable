@@ -654,7 +654,19 @@ async function runInner(file, opts) {
     "no reminders: one line for them, the rest is weather": ({ text }) => { const l = text.split("\n"); return l.length === 8 && /Nothing to do/.test(l[7]) && /^Reminders/.test(l[6]); },
   }, note: "no reminders" });
   await run("today.js", { inApp: true });
-  for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
+  for (const family of ["small", "medium", "large"]) await run("tracker.js", { family });
+  for (const script of ["tracker.js", "habit-grid.js"]) {
+    await run(script, { family: "accessoryRectangular", expect: {
+      "the Lock Screen shows the overview's four habits as rows of days": ({ text }) => /Habits/.test(text) && !/use a Home Screen/.test(text),
+    }, note: "lock rectangular" });
+    await run(script, { family: "accessoryInline", expect: {
+      "inline counts today's ticks": ({ text }) => /^Habits \d\/4$/.test(text.trim()),
+    }, note: "lock inline" });
+    await run(script, { family: "accessoryCircular" });
+  }
+  await run("habit-grid.js", { family: "large", expect: {
+    "on the Home Screen it is the tracker": ({ text }) => /Sleep aid/.test(text),
+  }, note: "old name" });
   await run("tracker.js", { family: "large", expect: {
     "each habit's name and days, then its boxes across the width, every habit": ({ text }) => {
       const names = fs.readFileSync(path.join(root, "lib-habits.js"), "utf8").match(/^const HABITS = \[(.*)\];/m)[1].split(",").map(x => x.trim().slice(1, -1));
