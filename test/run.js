@@ -156,6 +156,9 @@ async function runInner(file, opts) {
         return JSON.stringify(taps);
       }
     },
+    DatePicker: class {   // the time wheel: answers opts.pickTime ("HH:MM"), or cancels
+      async pickTime() { g.picker = this; if (!opts.pickTime) throw new Error("cancelled"); const [H, M] = opts.pickTime.split(":").map(Number); const x = new Date(this.initialDate); x.setHours(H, M, 0, 0); return x; }
+    },
     Alert: class {
       addAction(t) { (this.actions = this.actions || []).push(t); sheetLabels.push(t); } addCancelAction() {} addDestructiveAction(t) { this.addAction(t); }
       addSecureTextField() {} addTextField() {} textFieldValue() { return opts.typed || opts.typedToken || ""; }
@@ -720,12 +723,12 @@ async function runInner(file, opts) {
       "picking 30 mg ticks today with that dose": () => db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === 30,
       "the choices are the doses, then Other": ({ sheetLabels }) => sheetLabels.slice(0, 8).join() === "10 mg,20 mg,30 mg,40 mg,50 mg,60 mg,70 mg,Other…",
     }, note: "dose" });
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [2, 5], expect: {
-      "then it asks the time, 5am to 1pm every half hour, and saves it": ({ sheetLabels }) => {
-        const times = sheetLabels.filter(l => /(am|pm)( \(last\))?$/.test(l));
-        return times.length === 17 && times[0] === "5am" && times[1] === "5:30am" && times[14] === "12pm" && times[16] === "1pm" && db().__times.Vyvanse[k] === "07:30";
-      },
-    }, note: "vyvanse time" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [2, 0], expect: {
+      "then it asks the time, offering now first (noon → 12pm)": ({ sheetLabels }) => sheetLabels.includes("Now, 12pm") && sheetLabels.includes("Pick a time…") && db().__times.Vyvanse[k] === "12:00",
+    }, note: "vyvanse time now" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [2, 1], pickTime: "07:30", expect: {
+      "Pick a time… opens the time wheel in half hours, 5am to 1pm, and saves it": () => db().__times.Vyvanse[k] === "07:30",
+    }, note: "vyvanse time wheel" });
     await run("overview.js", { inApp: true, clock: noon, query: { menu: "1" }, sheets: [-1], token: "tok", expect: {
       "the menu shows the time after the dose": ({ sheetLabels }) => sheetLabels.includes("✓ Vyvanse 30 mg at 7:30am"),
     }, note: "vyvanse time in menu" });

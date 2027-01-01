@@ -91,7 +91,7 @@ function setDose(data, h, d, v) {
   data[h] = list;
   save(data);
 }
-// the time taken, for a habit with `times`: 5am to 1pm every half hour, saved as "07:30" in data.__times
+// the time taken, for a habit with `times`: 5am to 1pm in half hours, saved as "07:30" in data.__times
 const TIMES = Array.from({ length: 17 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 function timeText(t) {   // "07:30" → "7:30am", "12:00" → "12pm"
   const [H, M] = t.split(":").map(Number), h12 = H % 12 || 12;
@@ -108,15 +108,34 @@ function setTime(data, h, d, t) {
   if (t === null) delete data.__times[h][key(d)]; else data.__times[h][key(d)] = t;
   save(data);
 }
+// the likely answers first (now, same as last time), then the iPhone's time wheel for anything else
 async function askTime(data, h, d) {
   const now = timeOn(data, h, d), last = lastTime(data, h, d);
+  const c = new Date(Date.now()), mins = Math.round((c.getHours() * 60 + c.getMinutes()) / 30) * 30;
+  const nowT = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${mins % 60 ? "30" : "00"}`;
+  const quick = [];
+  if (key(d) === key(habitNow()) && TIMES.includes(nowT)) quick.push([`Now, ${timeText(nowT)}`, nowT]);
+  if (last && last !== nowT) quick.push([`Same as last time, ${timeText(last)}`, last]);
   const a = new Alert();
   a.title = `${h}: what time?`;
-  a.message = now ? `Taken at ${timeText(now)}` : last ? `Last time: ${timeText(last)}` : "";
-  TIMES.forEach(t => a.addAction((t === now ? "✓ " : "") + timeText(t) + (t === last && !now ? " (last)" : "")));
+  if (now) a.message = `Taken at ${timeText(now)}`;
+  quick.forEach(([l, t]) => a.addAction((t === now ? "✓ " : "") + l));
+  a.addAction("Pick a time…");
   a.addCancelAction("Skip");
   const i = await a.presentSheet();
-  if (i >= 0 && i < TIMES.length) setTime(data, h, d, TIMES[i]);
+  if (i < 0) return;
+  if (i < quick.length) return setTime(data, h, d, quick[i][1]);
+  const at = (t) => { const [H, M] = t.split(":").map(Number); const x = new Date(d); x.setHours(H, M, 0, 0); return x; };
+  const p = new DatePicker();
+  p.minuteInterval = 30;
+  p.minimumDate = at(TIMES[0]); p.maximumDate = at(TIMES[TIMES.length - 1]);
+  p.initialDate = at(now || last || (TIMES.includes(nowT) ? nowT : "08:00"));
+  let picked;
+  try { picked = await p.pickTime(); } catch (e) { return; }   // cancelled
+  if (!picked) return;
+  const pm = Math.round((picked.getHours() * 60 + picked.getMinutes()) / 30) * 30;
+  const t = `${String(Math.floor(pm / 60)).padStart(2, "0")}:${pm % 60 ? "30" : "00"}`;
+  setTime(data, h, d, TIMES.includes(t) ? t : t < TIMES[0] ? TIMES[0] : TIMES[TIMES.length - 1]);
 }
 const doseText = (h, v) => `${v} ${DOSES[h].unit}${DOSES[h].plural && v !== 1 ? "s" : ""}`;
 // the number in the habit's box: 30 mg of Vyvanse → "3", 2 coffees → "2"
