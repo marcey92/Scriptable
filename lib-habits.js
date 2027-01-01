@@ -3,13 +3,13 @@
 const S = importModule("swiss");
 
 // every habit tracked: the tracker widget and the tick menus show them all
-const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse", "X", "Coffee", "Sleep aid"];
+const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse", "Vape", "Coffee", "Sleep aid"];
 // habits that also record an amount: ticking one asks how much (the choices, or "Other…" to type it).
 // `per`: the number drawn in the habit's box is the amount divided by this (Vyvanse 30 mg shows 3).
 // `plural`: the unit takes an s after 1 ("2 cups"). `hideOne`: a box shows its number only above 1.
 const DOSES = {
   Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10 },
-  X:           { unit: "tablet", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
+  Vape:        { unit: "time", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
   Coffee:      { unit: "cup", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
   "Sleep aid": { unit: "tablet", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
 };
@@ -23,7 +23,8 @@ catch (e) { fm = FileManager.local(); cloud = false; }
 const path = fm.joinPath(fm.documentsDirectory(), "habit-grid.json");
 
 // renames, applied once to the saved ticks (and amounts), then remembered in data.__renamed
-const RENAMES = [["Sleep aid", "X"]];   // 2 Jan 2027: the old "Sleep aid" became "X"; a new "Sleep aid" follows
+// in order: 2 Jan 2027 the old "Sleep aid" became "X" (a new "Sleep aid" followed), then "X" became "Vape"
+const RENAMES = [["Sleep aid", "X"], ["X", "Vape"]];
 function migrate(data) {
   const done = data.__renamed = data.__renamed || [];
   let changed = false;
