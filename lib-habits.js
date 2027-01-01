@@ -420,9 +420,9 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 //   ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ ■ □ ■ ■               as many to a line as the width takes,
 //   …                                                     oldest first, today last
 // Every habit that fits with at least one line is shown (the Parameter can choose); then each gets as many
-// lines as the height allows, and what's left is shared out between the habits.
+// lines as the height allows. Habits follow each other with no extra space; what's left stays at the bottom.
 // Taps: a habit's name fixes earlier days, its boxes tick today; the rest of the widget opens the history.
-const LOG_GAP = 2;      // least space between habits
+const LOG_GAP = 0;      // no extra space between habits: the boxes' own 3 pt gap separates them
 const SIDE_KEY = 76;   // the name column beside the boxes ("Cold shower" in semibold needs about 70)
 // Two ways to set a habit: its name on a line above the boxes (as in an activity log), or its name and
 // count in a column beside them (no line of its own). The widget takes whichever shows more days, the name
@@ -437,8 +437,7 @@ function logPlan(g, n, side) {
   if (perLine < 1 || !fits(minLines)) return null;
   let lines = minLines;
   while (fits(lines + 1)) lines++;
-  const gap = n < 2 ? 0 : Math.floor((H - n * blockH(lines)) / (n - 1));
-  return { side, perLine, lines, gap, days: lines * perLine };
+  return { side, perLine, lines, gap: LOG_GAP, days: lines * perLine };
 }
 function drawLog(w, g, data, habits, runURL) {
   const W = g.W, H = g.H - 2;
