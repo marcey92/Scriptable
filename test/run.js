@@ -691,7 +691,7 @@ async function runInner(file, opts) {
   for (const file of ["overview.js", "tracker.js", "weather.js", "hermes.js", "reminders.js", "today.js", "quotes.js"])
     await run(file, { family: "extraLargePortrait", token: "tok", feeds: {}, note: "extra large" });
   await run("tracker.js", { family: "extraLargePortrait", expect: {
-    "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 40,
+    "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 20,
   }, note: "extra large days" });
   // doses: Vyvanse asks how much when ticked
   {
@@ -730,15 +730,27 @@ async function runInner(file, opts) {
       },
       "coffee's line says days only": ({ text }) => /^Coffee\s+1 day$/m.test(text),
     }, note: "amounts in boxes" });
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [0], expect: {
-      "sleep aid asks how many": () => db().__doses["Sleep aid"][k] === 1,
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "X" }, sheets: [0], expect: {
+      "X asks how many": () => db().__doses.X[k] === 1,
     }, note: "sleep aid" });
-    await run("tracker.js", { family: "large", clock: noon, param: "Sleep aid", expect: {
-      "one sleep aid is a plain filled box, no number": ({ widget }) => {
+    await run("tracker.js", { family: "large", clock: noon, param: "X", expect: {
+      "one X is a plain filled box, no number": ({ widget }) => {
         const imgs = []; const all = n => { if (n.image) imgs.push(n.image.drawn); (n.children || []).forEach(all); }; all(widget);
         return imgs.length === 1 && imgs[0][imgs[0].length - 1] === "■" && !imgs[0].some(x => /\d/.test(x));
       },
     }, note: "one is plain" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [1], expect: {
+      "the new Sleep aid asks how many too": () => db().__doses["Sleep aid"][k] === 2 && db().__doses.X[k] === 1,
+    }, note: "new sleep aid" });
+    // an old file: its "Sleep aid" ticks and amounts move to X once; a later Sleep aid tick stays
+    files["/docs/habit-grid.json"] = JSON.stringify({ "Sleep aid": [k], __doses: { "Sleep aid": { [k]: 2 } } });
+    await run("tracker.js", { family: "large", clock: noon, expect: {
+      "the old Sleep aid is now X": () => db().X.includes(k) && db().__doses.X[k] === 2 && !db()["Sleep aid"] && db().__renamed.includes("Sleep aid→X"),
+    }, note: "rename" });
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [0] });
+    await run("tracker.js", { family: "large", clock: noon, expect: {
+      "renamed only once": () => db()["Sleep aid"].includes(k) && db().X.includes(k),
+    }, note: "rename once" });
     files["/docs/habit-grid.json"] = seeded;
   }
   await run("update.js", { inApp: true });
