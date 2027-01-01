@@ -409,9 +409,7 @@ function drawLog(w, g, data, habits, runURL) {
   const boxesW = perLine * S.M;
   shown.forEach((h, j) => {
     const done = days.filter(d => isDone(data, h, d)).length;
-    // a habit with a dose adds the latest one: "12 days · 30 mg"
-    const last = hasDose(h) ? lastDose(data, h) : null;
-    const right = `${done} day${done === 1 ? "" : "s"}` + (last !== null ? ` · ${doseText(h, last)}` : "");
+    const right = `${done} day${done === 1 ? "" : "s"}`;   // amounts show in the boxes, not here
     S.gRow(w, W, [{ text: h, font: S.F.key }, { text: right, w: Math.ceil(right.length * 6.4) + 12, right: true }])
       .url = `${runURL}?days=${encodeURIComponent(h)}`;
     const ctx = new DrawContext();
