@@ -3,9 +3,15 @@
 const S = importModule("swiss");
 
 // every habit tracked: the tracker widget and the tick menus show them all
-const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse"];
-// habits that also record a dose: ticking one asks how much (the choices, or "Other…" to type it)
-const DOSES = { Vyvanse: { unit: "mg", options: [20, 30, 40, 50, 60, 70] } };
+const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise", "Vyvanse", "Sleep aid", "Coffee"];
+// habits that also record an amount: ticking one asks how much (the choices, or "Other…" to type it).
+// `per`: the number drawn in the habit's box is the amount divided by this (Vyvanse 30 mg shows 3).
+// `plural`: the unit takes an s after 1 ("2 cups"). `hideOne`: a box shows its number only above 1.
+const DOSES = {
+  Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10 },
+  "Sleep aid": { unit: "tablet", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
+  Coffee:      { unit: "cup", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
+};
 // the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
 const OVERVIEW_HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
 
@@ -65,7 +71,10 @@ function setDose(data, h, d, v) {
   data[h] = list;
   save(data);
 }
-const doseText = (h, v) => `${v} ${DOSES[h].unit}`;
+const doseText = (h, v) => `${v} ${DOSES[h].unit}${DOSES[h].plural && v !== 1 ? "s" : ""}`;
+// the number in the habit's box: 30 mg of Vyvanse → "3", 2 coffees → "2"
+// (empty for 1 of a `hideOne` habit)
+const boxNumber = (h, v) => { const n = Math.round(v / (DOSES[h].per || 1)); return DOSES[h].hideOne && n <= 1 ? "" : String(n); };
 // a habit's label in the menus: "✓ Vyvanse 30 mg"
 function label(data, h, d, text = h) {
   if (!isDone(data, h, d)) return text;
@@ -255,6 +264,8 @@ body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue",
 .weeks .row { min-height: 0; margin-bottom: 4px; }
 .days a { display: block; aspect-ratio: 1; border: 1px solid var(--fg); }
 .days a.on { background: var(--fg); }
+.days a { color: var(--bg); font-weight: 700; text-align: center; font-size: 0; }
+.weeks .days a { font-size: 12px; line-height: 20px; }   /* the amount's number, where the boxes are big enough */
 .days a.today { outline: 1px solid var(--fg); outline-offset: 1px; }
 .days span { display: block; }
 .ruler { font-size: 10px; font-weight: 600; margin-bottom: 2px; min-height: 0; }
@@ -291,7 +302,10 @@ const monthLabel = m => MON[m.getMonth()] + (m.getFullYear() !== T.getFullYear()
 function cell(h, d) {
   const k = ymd(d);
   if (k > P.today) return "<span></span>";
-  return '<a class="' + (sets[h].has(k) ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '"></a>';
+  const v = P.doseCfg[h] ? (P.doses[h] || {})[k] : undefined;
+  const c = P.doseCfg[h], r = v !== undefined ? Math.round(v / (c.per || 1)) : "";
+  const n = c && c.hideOne && r <= 1 ? "" : r;
+  return '<a class="' + (sets[h].has(k) ? "on" : "") + (k === P.today ? " today" : "") + '" data-h="' + esc(h) + '" data-d="' + k + '">' + n + '</a>';
 }
 function monthCells(h, m) {
   const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(); let out = "";
@@ -333,6 +347,7 @@ function render() {
     + '<p class="note">Tap a day to tick or untick it. The day turns over at 4am.</p>';
 }
 const doses = P.doses;
+const amount = (cfg, v) => v + " " + cfg.unit + (cfg.plural && v !== 1 ? "s" : "");
 let sheet = null;   // the dose picker, for a habit with a dose
 function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
 function pickDose(h, d) {
@@ -340,8 +355,8 @@ function pickDose(h, d) {
   const cfg = P.doseCfg[h], now = (doses[h] || {})[d];
   sheet = document.createElement("div"); sheet.className = "sheet";
   const when = new Date(d + "T12:00:00");
-  sheet.innerHTML = "<p>" + esc(h) + ", " + when.getDate() + " " + MON[when.getMonth()] + (now !== undefined ? ": " + now + " " + cfg.unit : "") + "</p><div>"
-    + cfg.options.map(v => '<button data-dose="' + v + '" class="' + (v === now ? "on" : "") + '">' + v + " " + cfg.unit + "</button>").join("")
+  sheet.innerHTML = "<p>" + esc(h) + ", " + when.getDate() + " " + MON[when.getMonth()] + (now !== undefined ? ": " + amount(cfg, now) : "") + "</p><div>"
+    + cfg.options.map(v => '<button data-dose="' + v + '" class="' + (v === now ? "on" : "") + '">' + amount(cfg, v) + "</button>").join("")
     + (now !== undefined ? '<button data-dose="0">Not taken</button>' : "") + '<button data-dose="">Cancel</button></div>';
   sheet.dataset.h = h; sheet.dataset.d = d;
   document.body.appendChild(sheet);
@@ -401,9 +416,18 @@ function drawLog(w, g, data, habits, runURL) {
       .url = `${runURL}?days=${encodeURIComponent(h)}`;
     const ctx = new DrawContext();
     ctx.size = new Size(boxesW, lines * S.M); ctx.opaque = false; ctx.respectScreenScale = true;
+    ctx.setTextAlignedCenter(); ctx.setTextColor(S.BG);
     days.forEach((d, i) => {
+      const x = (i % perLine) * S.M, y = Math.floor(i / perLine) * S.M + (S.M - GRID_BOX) / 2;
       ctx.setFillColor(isDone(data, h, d) ? S.FG : S.EMPTY);
-      ctx.fillRect(new Rect((i % perLine) * S.M, Math.floor(i / perLine) * S.M + (S.M - GRID_BOX) / 2, GRID_BOX, GRID_BOX));
+      ctx.fillRect(new Rect(x, y, GRID_BOX, GRID_BOX));
+      // an amount habit: the number in its filled box, navy on white
+      const v = hasDose(h) ? doseOn(data, h, d) : null;
+      const t = v !== null ? boxNumber(h, v) : "";
+      if (t) {
+        ctx.setFont(Font.boldSystemFont(t.length > 1 ? 7 : 9));
+        ctx.drawTextInRect(t, new Rect(x, y + (t.length > 1 ? 2 : 0.5), GRID_BOX, GRID_BOX));
+      }
     });
     const b = w.addStack(); b.size = new Size(W, lines * S.M);
     b.url = `${runURL}?habit=${encodeURIComponent(h)}`;
