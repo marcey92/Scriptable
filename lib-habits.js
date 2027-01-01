@@ -271,28 +271,29 @@ function historyHTML(data, habits = HABITS, today = key(habitNow()), focus = nul
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root { --bg: #0F1F47; --fg: #FFFFFF; --empty: rgba(255, 255, 255, 0.18); --col: 28px; --name: 108px; }
+:root { --bg: #0F1F47; --fg: #FFFFFF; --empty: rgba(255, 255, 255, 0.18); --col: 18px; --name: 94px; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body { background: var(--bg); color: var(--fg); font: 15px/1.3 "Helvetica Neue", Helvetica, sans-serif;
-  padding: calc(env(safe-area-inset-top) + 16px) 0 calc(env(safe-area-inset-bottom) + 24px); }
+  padding: calc(env(safe-area-inset-top) + 12px) 0 calc(env(safe-area-inset-bottom) + 16px); }
 #err { display: none; margin: 0 16px 12px; padding: 8px; border: 2px solid var(--fg); font-size: 13px; }
-.wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-snap-type: x mandatory; scroll-padding-left: var(--name); }
+.r .c, .r .end { scroll-snap-align: start; }
 .r { display: flex; width: max-content; }
-.name { position: sticky; left: 0; z-index: 2; background: var(--bg); flex: none; width: var(--name); padding-left: 16px;
-  font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; display: flex; align-items: center; }
+.name { position: sticky; left: 0; z-index: 2; background: var(--bg); flex: none; width: var(--name); padding-left: 14px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; display: flex; align-items: center; }
 .c { flex: none; width: var(--col); display: flex; align-items: center; justify-content: center; }
 .end { flex: none; width: 16px; }
-.mon { flex: none; height: 26px; }
+.mon { flex: none; height: 20px; }
 .mon span { position: sticky; left: calc(var(--name) + 3px); display: inline-block; background: var(--fg); color: var(--bg);
-  font-weight: 600; font-size: 14px; padding: 2px 6px; white-space: nowrap; }
-.dn .c { font-size: 12px; font-weight: 700; height: 18px; margin-top: 6px; }
-.wd .c { font-size: 12px; height: 18px; margin-bottom: 8px; }
-.dn .c.today span { border-bottom: 2px solid var(--fg); }
-.h { height: 32px; }
-.box { width: 22px; height: 22px; background: var(--empty); color: var(--bg);
-  font: 700 12px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; }
+  font-weight: 600; font-size: 12px; padding: 1px 5px; white-space: nowrap; }
+.dn .c { font-size: 10px; font-weight: 700; height: 14px; margin-top: 4px; }
+.wd .c { font-size: 10px; height: 14px; margin-bottom: 4px; }
+.dn .c.today span { border-bottom: 1px solid var(--fg); }
+.h { height: 18px; }
+.box { width: 15px; height: 15px; background: var(--empty); color: var(--bg);
+  font: 700 10px "Helvetica Neue", Helvetica, sans-serif; display: flex; align-items: center; justify-content: center; }
 .box.on { background: var(--fg); }
-.note { margin: 20px 16px 0; font-size: 13px; }
+.note { margin: 12px 14px 0; font-size: 12px; }
 </style></head><body style="background:#0F1F47;color:#FFFFFF"><div id="err"></div><div class="wrap" id="wrap"><p class="note" id="loading">Loading…</p></div>
 <p class="note">The day turns over at 4am.</p>
 <script>
