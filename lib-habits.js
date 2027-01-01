@@ -414,7 +414,6 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 }
 
 // ---- the log: every habit's recent days (the tracker widget), filling the whole widget ----
-// (below: the name above the boxes; with many habits the name and count go beside them instead)
 //   Anki                                    46 days    <- name, days done of those shown
 //   ■ ■ □ ■ ■ ■ □ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■            <- the overview's boxes (12 pt every 15 pt),
 //   ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ ■ □ ■ ■               as many to a line as the width takes,
@@ -424,9 +423,8 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 // Taps: a habit's name fixes earlier days, its boxes tick today; the rest of the widget opens the history.
 const LOG_GAP = 0;      // no extra space between habits: the boxes' own 3 pt gap separates them
 const SIDE_KEY = 76;   // the name column beside the boxes ("Cold shower" in semibold needs about 70)
-// Two ways to set a habit: its name on a line above the boxes (as in an activity log), or its name and
-// count in a column beside them (no line of its own). The widget takes whichever shows more days, the name
-// above when they tie: large with 4 habits gets 80 days either way, with 9 the side layout gets 30, not 20.
+// How a habit is set: its name on a line above the boxes (as in an activity log). logPlan can also work out
+// the name in a column beside them (`side`), tried and dropped: the name above reads better.
 function logPlan(g, n, side) {
   const W = g.W, H = g.H - 2;   // 2 pt short of the slot, as measured on the phone
   const boxesW = side ? W - SIDE_KEY : W;
@@ -444,8 +442,7 @@ function drawLog(w, g, data, habits, runURL) {
   // every habit that fits with the name above and one line (the least a habit can take)
   const n = Math.min(habits.length, Math.max(1, Math.floor((H + LOG_GAP) / (2 * S.M + LOG_GAP))));
   const shown = habits.slice(0, n);
-  const above = logPlan(g, n, false), side = logPlan(g, n, true);
-  const plan = side && (!above || side.days > above.days) ? side : above;
+  const plan = logPlan(g, n, false);   // the name always on a line above its boxes
   const { perLine, lines, gap } = plan, nDays = plan.days, boxesW = perLine * S.M;
   const t = habitNow(), days = [];
   for (let i = nDays - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); days.push(d); }
