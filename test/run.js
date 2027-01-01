@@ -756,8 +756,8 @@ async function runInner(file, opts) {
         return imgs.length === 1 && imgs[0][imgs[0].length - 1] === "■" && !imgs[0].some(x => /\d/.test(x));
       },
     }, note: "one is plain" });
-    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [1], expect: {
-      "the new Sleep aid asks how many too": () => db().__doses["Sleep aid"][k] === 2 && db().__doses.Vape[k] === 1,
+    await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, expect: {
+      "Sleep aid is yes or no: a tap ticks it without asking how many": ({ sheetLabels }) => db()["Sleep aid"].includes(k) && !sheetLabels.length && !(db().__doses["Sleep aid"] || {})[k],
     }, note: "new sleep aid" });
     // an old file: its "Sleep aid" ticks and amounts move to X, then Vape, once; a later Sleep aid tick stays
     files["/docs/habit-grid.json"] = JSON.stringify({ "Sleep aid": [k], __doses: { "Sleep aid": { [k]: 2 } } });

@@ -11,7 +11,6 @@ const DOSES = {
   Vyvanse:     { unit: "mg", options: [10, 20, 30, 40, 50, 60, 70], per: 10 },
   Vape:        { unit: "time", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
   Coffee:      { unit: "time", plural: true, options: [1, 2, 3, 4, 5], per: 1, hideOne: true },
-  "Sleep aid": { unit: "tablet", plural: true, options: [1, 2, 3], per: 1, hideOne: true },
 };
 // the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
 const OVERVIEW_HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
