@@ -88,6 +88,7 @@ async function runInner(file, opts) {
     { title: "Brunch", startDate: at(3, 11), endDate: at(3, 12), isAllDay: false, cal: "Home" },
   ];
   let widget = null, alerts = 0, keychainSet = null;
+  const web = { html: null, shown: false, allowed: [] };
   const defaultReminders = [
     { identifier: "r1", title: "Renew passport", dueDate: at(-2, 0), dueDateIncludesTime: false, list: "Reminders", creationDate: at(-9, 9) },
     { identifier: "r2", title: "Call landlord", dueDate: new Date(now.getTime() + 2 * 60000), dueDateIncludesTime: true, list: "Reminders", creationDate: at(-1, 9) },
@@ -127,6 +128,10 @@ async function runInner(file, opts) {
     Keychain: {
       contains: k => opts.token !== undefined ? opts.token !== null : false,
       get: k => opts.token, set: (k, v) => { opts.token = v; keychainSet = v; },
+    },
+    WebView: class {
+      async loadHTML(h) { web.html = h; }
+      async present() { web.shown = true; for (const u of opts.webTaps || []) web.allowed.push(this.shouldAllowRequest({ url: u })); }
     },
     Alert: class {
       addAction() {} addCancelAction() {} addSecureTextField() {} textFieldValue() { return opts.typedToken || ""; }
@@ -214,7 +219,7 @@ async function runInner(file, opts) {
     if (widget) for (const c of widget.children) { const d = describe(c); if (d) console.log("     " + d); }
     if (opts.inApp) console.log(`     (alerts shown: ${alerts})`);
     if (opts.expect) for (const [what, fn] of Object.entries(opts.expect)) {
-      if (!fn({ widget, text: widget ? widget.children.map(describe).filter(Boolean).join("\n") : "", keychainSet, files, alerts })) issues.push(`expected: ${what}`);
+      if (!fn({ web, widget, text: widget ? widget.children.map(describe).filter(Boolean).join("\n") : "", keychainSet, files, alerts })) issues.push(`expected: ${what}`);
     }
     issues.forEach(i => console.log("     ! " + i));
     failures += issues.length ? 1 : 0;
@@ -638,6 +643,21 @@ async function runInner(file, opts) {
     }, note: "one-tap" });
     files["/docs/habit-grid.json"] = before;
   }
+  {
+    const before = files["/docs/habit-grid.json"];
+    const old = new Date(); old.setHours(12); old.setDate(old.getDate() - 75);
+    const oldKey = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, "0")}-${String(old.getDate()).padStart(2, "0")}`;
+    files["/docs/habit-grid.json"] = JSON.stringify({ Meditate: [oldKey] });
+    await run("tracker.js", { inApp: true, webTaps: ["about:blank", `scriptable-habit://toggle?h=Anki&d=${oldKey}`, `scriptable-habit://toggle?h=Meditate&d=${oldKey}`], expect: {
+      "running it in the app opens the history page with every habit and its ticks": ({ web }) => web.shown && web.html.includes('"Gratitude"') && web.html.includes(oldKey),
+      "the page loads; its tap links are caught, not opened": ({ web }) => web.allowed.join() === "true,false,false",
+      "a tap on a day 75 days back ticks or unticks that day": ({ files }) => { const d = JSON.parse(files["/docs/habit-grid.json"]); return d.Anki.includes(oldKey) && !d.Meditate.includes(oldKey); },
+    }, note: "history" });
+    files["/docs/habit-grid.json"] = before;
+  }
+  await run("tracker.js", { family: "large", expect: {
+    "tapping the date opens the history": ({ widget }) => widget.children[0].url && widget.children[0].url.endsWith("?history=1"),
+  }, note: "date tap" });
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);

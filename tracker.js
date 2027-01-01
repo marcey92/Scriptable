@@ -6,7 +6,7 @@ const H = importModule("lib-habits");
 //   Anki         ■ □ ■ ■ □ ...               9 <- one row per habit, up to 13 days, count
 // The overview shows only its selection (OVERVIEW_HABITS); this widget shows them all: medium fits 7,
 // large 20. Taps work as on the overview: the boxes tick today, the name fixes earlier days, the date
-// redraws the widget (or, without tap actions, opens the tick menu).
+// opens the history: every habit month by month, back to its first tick (also what running it in the app shows).
 function build(data) {
   const w = S.widget();
   const g = S.grid();
@@ -15,7 +15,8 @@ function build(data) {
     return S.finish(w);
   }
   const habits = H.HABITS.slice(0, g.rows - 1);   // one row for the date
-  H.drawGrid(w, g.W, data, URLScheme.forRunningScript(), habits);
+  const run = URLScheme.forRunningScript();
+  H.drawGrid(w, g.W, data, run, habits, `${run}?history=1`);
   return S.finish(w);
 }
 
@@ -27,13 +28,13 @@ if (!config.runsInWidget && query.habit && H.HABITS.includes(query.habit)) {
 } else if (!config.runsInWidget && query.days && H.HABITS.includes(query.days)) {
   await H.habitDays(await H.load(), query.days);   // tapped a habit's name: fix earlier days
   try { App.close(); } catch (e) {}
-} else if (!config.runsInWidget && query.menu) {
-  await H.menu(await H.load());   // tapped the date where tap actions are missing
+} else if (!config.runsInWidget && (query.history || !query.preview)) {
+  await H.showHistory(await H.load());   // tapped the date, or ran the script in the app
 } else {
   const data = await H.load();
   const family = config.widgetFamily;
   const widget = family && family.startsWith("accessory") ? S.lockInline("Tracker: use a Home Screen size") : build(data);
   if (config.runsInWidget) Script.setWidget(widget);
-  else await widget.presentLarge();   // preview when run inside the app
+  else await widget.presentLarge();   // ?preview=1: the widget itself, inside the app
 }
 Script.complete();
