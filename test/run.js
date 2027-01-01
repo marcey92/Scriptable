@@ -682,6 +682,7 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = JSON.stringify({ Meditate: [oldKey] });
     await run("tracker.js", { inApp: true, webTaps: [`scriptable-habit://toggle?h=Anki&d=${oldKey}`, `scriptable-habit://toggle?h=Meditate&d=${oldKey}`], expect: {
       "running it in the app opens the history page with every habit and its ticks": ({ web }) => web.shown && web.html.includes('"Gratitude"') && web.html.includes(oldKey),
+      "the history page is one scrolling table of tappable squares, no view tabs": ({ web }) => web.html.includes('class="wrap"') && web.html.includes("button") && web.html.includes("onclick=\"tap(this)\"") && !web.html.includes("Months"),
       "the script collects the page's taps through its outbox": ({ web }) => web.evaluated === "__next(completion)",
       "a tap on a day 75 days back ticks or unticks that day": ({ files }) => { const d = JSON.parse(files["/docs/habit-grid.json"]); return d.Anki.includes(oldKey) && !d.Meditate.includes(oldKey); },
     }, note: "history" });
