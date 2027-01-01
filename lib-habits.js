@@ -282,50 +282,68 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 </script></body></html>`;
 }
 
-// ---- one habit as a widget (the tracker with a habit's name as its Parameter) ----
-// Its sign, then its squares: on medium and large a row per month, newest first (the month, then a square
-// per day); on small a row per week, Monday to Sunday, newest first. Drawn as pictures: 31 stacks a row
-// would be hundreds of stacks on a large widget.
-function drawHabitWidget(w, W, rows, data, h, small) {
-  S.gSection(w, W, h, null);
-  const today = habitNow(); today.setHours(12, 0, 0, 0);
-  const n = rows - 1;
-  const rowImage = (days, width, slot, box) => {
-    const ctx = new DrawContext();
-    ctx.size = new Size(width, S.M); ctx.opaque = false; ctx.respectScreenScale = true;
-    ctx.setFillColor(S.FG); ctx.setStrokeColor(S.FG); ctx.setLineWidth(1);
-    days.forEach((d, i) => {
-      if (!d || d > today) return;
-      const r = new Rect(i * slot + 0.5, (S.M - box) / 2 + 0.5, box - 1, box - 1);
-      if (isDone(data, h, d)) ctx.fillRect(new Rect(i * slot, (S.M - box) / 2, box, box)); else ctx.strokeRect(r);
-    });
-    return ctx.getImage();
-  };
-  if (small) {
-    const monday = new Date(today); monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
-    for (let i = 0; i < n; i++) {
-      const days = [...Array(7)].map((_, j) => { const d = new Date(monday); d.setDate(monday.getDate() - 7 * i + j); return d; });
-      const row = w.addStack(); row.size = new Size(W, S.M);
-      const img = row.addImage(rowImage(days, 7 * S.M, S.M, 12)); img.imageSize = new Size(7 * S.M, S.M);
-      row.addSpacer();
-    }
-    return;
+// ---- the log: every habit's last 28 days (the tracker widget) ----
+//   [Habits] ━━━━━━━━━━━━━━━━━━━━━ 4 weeks     <- large only
+//   Anki                          21 days     <- name, days done of the 28
+//   ■ ■ □ ■ ■ ■ □ ■ ■ ■ □ ■ ■ ■               <- oldest first, today last (bottom right)
+//   ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■
+//   …
+//   Today 2 of 4                              <- large only
+// Large: 2 rows of 14 squares, 5 habits fit. Medium: one row of 28, 4 habits, no header.
+// Small: 2 rows of 14, 3 habits. More habits than fit: the first ones (the Parameter can choose).
+// Taps: a habit's name fixes earlier days, its squares tick today; the header opens the history.
+const LOG_DAYS = 28;
+const LOG = {
+  large:  { perRow: 14, boxH: 14, gapX: 4, gapY: 4, after: 9, header: true },
+  medium: { perRow: 28, boxH: 9, gapX: 2, gapY: 0, after: 4, header: false },
+  small:  { perRow: 14, boxH: 7, gapX: 2, gapY: 2, after: 5, header: false },
+};
+function logDays() {
+  const out = [], t = habitNow();
+  for (let i = LOG_DAYS - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); out.push(d); }
+  return out;
+}
+const logBlockH = L => S.M + (LOG_DAYS / L.perRow) * L.boxH + (LOG_DAYS / L.perRow - 1) * L.gapY + L.after;
+function logFits(g, L) { return Math.max(1, Math.floor((g.H - (L.header ? 2 * S.M + 6 : 0)) / logBlockH(L))); }
+function drawLog(w, g, data, habits, runURL) {
+  let L = g.large ? LOG.large : g.small ? LOG.small : LOG.medium;
+  const W = g.W, days = logDays(), slot = W / L.perRow, boxW = slot - L.gapX;
+  const shown = habits.slice(0, logFits(g, L));
+  if (L.header) {
+    // fewer habits than fit: taller squares (up to square) so the habits fill the widget
+    const lines = LOG_DAYS / L.perRow, per = (g.H - 2 * S.M - 6) / shown.length;
+    const grown = Math.floor((per - S.M - L.after - (lines - 1) * L.gapY) / lines);
+    L = { ...L, boxH: Math.max(L.boxH, Math.min(Math.floor(boxW), grown)) };
   }
-  const boxesW = W - S.G.D, slot = boxesW / 31, box = Math.max(4, Math.floor(slot) - 2);
-  for (let i = 0; i < n; i++) {
-    const m = new Date(today.getFullYear(), today.getMonth() - i, 1, 12);
-    const len = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-    const days = [...Array(len)].map((_, j) => new Date(m.getFullYear(), m.getMonth(), j + 1, 12));
-    const row = w.addStack(); row.size = new Size(W, S.M); row.centerAlignContent(); row.spacing = 0;
-    const label = S.gCell(row, { text: MONTHS[m.getMonth()], w: S.G.D }, S.M);
-    const img = row.addImage(rowImage(days, boxesW, slot, box)); img.imageSize = new Size(boxesW, S.M);
+  if (L.header) { S.gSection(w, W, "Habits", "4 weeks").url = `${runURL}?history=1`; w.addSpacer(6); }
+  for (const h of shown) {
+    const done = days.filter(d => isDone(data, h, d)).length;
+    const head = S.gRow(w, W, [{ text: h, font: S.F.key }, { text: `${done} day${done === 1 ? "" : "s"}`, w: 56, right: true }]);
+    head.url = `${runURL}?days=${encodeURIComponent(h)}`;
+    const lines = LOG_DAYS / L.perRow, imgH = lines * L.boxH + (lines - 1) * L.gapY;
+    const ctx = new DrawContext();
+    ctx.size = new Size(W, imgH); ctx.opaque = false; ctx.respectScreenScale = true;
+    days.forEach((d, i) => {
+      const x = (i % L.perRow) * slot, y = Math.floor(i / L.perRow) * (L.boxH + L.gapY);
+      ctx.setFillColor(isDone(data, h, d) ? S.FG : S.EMPTY);
+      ctx.fillRect(new Rect(x, y, boxW, L.boxH));
+    });
+    const box = w.addStack(); box.size = new Size(W, imgH);
+    box.url = `${runURL}?habit=${encodeURIComponent(h)}`;
+    const img = box.addImage(ctx.getImage()); img.imageSize = new Size(W, imgH);
+    w.addSpacer(L.after);
+  }
+  if (L.header) {
+    w.addSpacer();   // "Today" sits at the bottom
+    const today = habits.filter(h => isDone(data, h, habitNow())).length;
+    S.gRow(w, W, [{ text: `Today ${today} of ${habits.length}` }]);
   }
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 // a habit named in a widget's Parameter field (any case), or null
 const habitNamed = t => HABITS.find(h => h.toLowerCase() === String(t || "").trim().toLowerCase()) || null;
+// the Parameter as a list of habits ("Anki, Meditate"), in the order given; names that match nothing are left out
+const habitsNamed = t => String(t || "").split(",").map(habitNamed).filter((h, i, a) => h && a.indexOf(h) === i);
 
 // the toggle link from the page → tick or untick that day; anything else loads as normal
 function historyRequest(data, url) {
@@ -345,4 +363,4 @@ async function showHistory(data, focus = null) {
 
 const overviewHabits = () => OVERVIEW_HABITS.filter(h => HABITS.includes(h));
 
-module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawHabitWidget, habitNamed };
+module.exports = { drawGrid, HABITS, overviewHabits, load, toggle, menu, habitDays, historyHTML, historyRequest, showHistory, drawLog, habitNamed, habitsNamed };

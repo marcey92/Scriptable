@@ -1,41 +1,30 @@
 const S = importModule("swiss");
 const H = importModule("lib-habits");
 
-// "Tracker": every habit in HABITS (lib-habits.js), set like the overview's habit band:
-//   [Thu 31.12]  F S S M T W T F S S M T W     <- the date as a sign, then each day's initial
-//   Anki         ■ □ ■ ■ □ ...               9 <- one row per habit, up to 13 days, count
-// The overview shows only its selection (OVERVIEW_HABITS); this widget shows them all: medium fits 7,
-// large 20. Taps work as on the overview: the boxes tick today, the name fixes earlier days, the date
-// opens the history: every habit month by month, back to its first tick (also what running it in the app shows).
-// With a habit's name in the widget's Parameter field (Edit Widget), it shows just that habit's squares:
-// a row per month on medium and large, a row per week on small. Tapping it opens the history at that habit.
+// "Tracker": every habit's last 28 days, in the style of an activity log (drawLog in lib-habits.js):
+// each habit's name and how many of the 28 days it was done, then its squares, oldest first, today last.
+// Large fits 5 habits, medium 4, small 3. Put habit names in the widget's Parameter (Edit Widget),
+// comma-separated ("Anki, Meditate"), to choose which and in what order; empty = every habit in HABITS.
+// Taps: a habit's squares tick today, its name fixes earlier days, the header opens the history (running
+// the script in the app opens it too: every habit back to its first tick, in three views).
 function build(data) {
   const w = S.widget();
   const g = S.grid();
-  const one = args.widgetParameter ? H.habitNamed(args.widgetParameter) : null;
-  if (args.widgetParameter && !one) {
+  const named = H.habitsNamed(args.widgetParameter);
+  if (args.widgetParameter && !named.length) {
     S.gRow(w, g.W, [{ text: `No habit called ${args.widgetParameter}` }]);
     return S.finish(w);
   }
-  if (one) {
-    H.drawHabitWidget(w, g.W, g.rows, data, one, g.small);
-    w.url = `${URLScheme.forRunningScript()}?history=1&habit=${encodeURIComponent(one)}`;
-    return S.finish(w);
-  }
-  if (g.small) {
-    S.gRow(w, g.W, [{ text: "Tracker: use medium or large" }]);
-    return S.finish(w);
-  }
-  const habits = H.HABITS.slice(0, g.rows - 1);   // one row for the date
   const run = URLScheme.forRunningScript();
-  H.drawGrid(w, g.W, data, run, habits, `${run}?history=1`);
-  return S.finish(w);
+  if (!g.large) w.url = `${run}?history=1`;   // no header on small and medium: the widget's edges open the history
+  H.drawLog(w, g, data, named.length ? named : H.HABITS, run);
+  return g.large ? S.refresh(w) : S.finish(w);   // large: drawLog already pushed "Today" to the bottom
 }
 
 // ---- run ----
 const query = args.queryParameters || {};
 if (!config.runsInWidget && query.history) {
-  await H.showHistory(await H.load(), query.habit);   // tapped the date, or a one-habit widget
+  await H.showHistory(await H.load());   // tapped the header
 } else if (!config.runsInWidget && query.habit && H.HABITS.includes(query.habit)) {
   H.toggle(await H.load(), query.habit);   // tapped a habit's boxes: tick today
   try { App.close(); } catch (e) {}
