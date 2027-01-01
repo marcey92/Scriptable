@@ -282,58 +282,58 @@ if (P.focus) { const el = document.getElementById("h-" + P.focus); if (el) el.sc
 </script></body></html>`;
 }
 
-// ---- the log: every habit's last 28 days (the tracker widget) ----
-//   [Habits] ━━━━━━━━━━━━━━━━━━━━━ 4 weeks     <- large only
-//   Anki                          21 days     <- name, days done of the 28
-//   ■ ■ □ ■ ■ ■ □ ■ ■ ■ □ ■ ■ ■               <- oldest first, today last (bottom right)
-//   ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■
+// ---- the log: every habit's recent days (the tracker widget) ----
+// The overview's boxes (12 pt every 15 pt), two weeks to a line, oldest first, today last:
+//   Anki          ■ ■ □ ■ ■ ■ □ ■ ■ ■ □ ■ ■ ■
+//   21 days       ■ □ ■ ■ ■ ■ □ ■ ■ ■ ■ □ ■ ■     <- as many lines as fit (2 to 6)
 //   …
-//   Today 2 of 4                              <- large only
-// Large: 2 rows of 14 squares, 5 habits fit. Medium: one row of 28, 4 habits, no header.
-// Small: 2 rows of 14, 3 habits. More habits than fit: the first ones (the Parameter can choose).
-// Taps: a habit's name fixes earlier days, its squares tick today; the header opens the history.
-const LOG_DAYS = 28;
-const LOG = {
-  large:  { perRow: 14, boxH: 14, gapX: 4, gapY: 4, after: 9, header: true },
-  medium: { perRow: 28, boxH: 9, gapX: 2, gapY: 0, after: 4, header: false },
-  small:  { perRow: 14, boxH: 7, gapX: 2, gapY: 2, after: 5, header: false },
-};
-function logDays() {
-  const out = [], t = habitNow();
-  for (let i = LOG_DAYS - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); out.push(d); }
-  return out;
-}
-const logBlockH = L => S.M + (LOG_DAYS / L.perRow) * L.boxH + (LOG_DAYS / L.perRow - 1) * L.gapY + L.after;
-function logFits(g, L) { return Math.max(1, Math.floor((g.H - (L.header ? 2 * S.M + 6 : 0)) / logBlockH(L))); }
+//   Today 2 of 4                                  <- large only
+// Medium and large: name and days done in the key column, the boxes beside them. Small: the name and
+// count on a line, then a week to a line. More habits than fit (at two lines each): the first ones
+// (the Parameter can choose).
+// Taps: a habit's name fixes earlier days, its boxes tick today; the rest of the widget opens the history.
+const LOG_GAP = 2;                  // between habits
+const LOG_LINES = [2, 6];           // lines per habit, fewest to most
 function drawLog(w, g, data, habits, runURL) {
-  let L = g.large ? LOG.large : g.small ? LOG.small : LOG.medium;
-  const W = g.W, days = logDays(), slot = W / L.perRow, boxW = slot - L.gapX;
-  const shown = habits.slice(0, logFits(g, L));
-  if (L.header) {
-    // fewer habits than fit: taller squares (up to square) so the habits fill the widget
-    const lines = LOG_DAYS / L.perRow, per = (g.H - 2 * S.M - 6) / shown.length;
-    const grown = Math.floor((per - S.M - L.after - (lines - 1) * L.gapY) / lines);
-    L = { ...L, boxH: Math.max(L.boxH, Math.min(Math.floor(boxW), grown)) };
-  }
-  if (L.header) { S.gSection(w, W, "Habits", "4 weeks").url = `${runURL}?history=1`; w.addSpacer(6); }
-  for (const h of shown) {
-    const done = days.filter(d => isDone(data, h, d)).length;
-    const head = S.gRow(w, W, [{ text: h, font: S.F.key }, { text: `${done} day${done === 1 ? "" : "s"}`, w: 56, right: true }]);
-    head.url = `${runURL}?days=${encodeURIComponent(h)}`;
-    const lines = LOG_DAYS / L.perRow, imgH = lines * L.boxH + (lines - 1) * L.gapY;
+  const W = g.W, perLine = g.small ? 7 : 14, footer = g.large;
+  const chrome = footer ? S.M + 6 : 0;
+  const blockH = lines => (g.small ? S.M : 0) + lines * S.M;
+  const fit = Math.max(1, Math.floor((g.H - chrome + LOG_GAP) / (blockH(LOG_LINES[0]) + LOG_GAP)));
+  const shown = habits.slice(0, fit), n = shown.length;
+  let lines = LOG_LINES[0];
+  while (lines < LOG_LINES[1] && n * blockH(lines + 1) + (n - 1) * LOG_GAP <= g.H - chrome) lines++;
+  // spare height goes between the habits, up to a row
+  const gap = n < 2 ? LOG_GAP : Math.max(LOG_GAP, Math.min(S.M, Math.floor((g.H - 2 - chrome - n * blockH(lines)) / (n - 1))));
+  const nDays = lines * perLine, t = habitNow(), days = [];
+  for (let i = nDays - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); days.push(d); }
+  shown.forEach((h, j) => {
+    const done = days.filter(d => isDone(data, h, d)).length, count = `${done} day${done === 1 ? "" : "s"}`;
     const ctx = new DrawContext();
-    ctx.size = new Size(W, imgH); ctx.opaque = false; ctx.respectScreenScale = true;
+    ctx.size = new Size(perLine * S.M, lines * S.M); ctx.opaque = false; ctx.respectScreenScale = true;
     days.forEach((d, i) => {
-      const x = (i % L.perRow) * slot, y = Math.floor(i / L.perRow) * (L.boxH + L.gapY);
       ctx.setFillColor(isDone(data, h, d) ? S.FG : S.EMPTY);
-      ctx.fillRect(new Rect(x, y, boxW, L.boxH));
+      ctx.fillRect(new Rect((i % perLine) * S.M, Math.floor(i / perLine) * S.M + (S.M - GRID_BOX) / 2, GRID_BOX, GRID_BOX));
     });
-    const box = w.addStack(); box.size = new Size(W, imgH);
-    box.url = `${runURL}?habit=${encodeURIComponent(h)}`;
-    const img = box.addImage(ctx.getImage()); img.imageSize = new Size(W, imgH);
-    w.addSpacer(L.after);
-  }
-  if (L.header) {
+    const boxes = parent => {
+      const b = parent.addStack(); b.size = new Size(perLine * S.M, lines * S.M);
+      b.url = `${runURL}?habit=${encodeURIComponent(h)}`;
+      const img = b.addImage(ctx.getImage()); img.imageSize = new Size(perLine * S.M, lines * S.M);
+    };
+    if (g.small) {
+      S.gRow(w, W, [{ text: h, font: S.F.key }, { text: count, w: 48, right: true }]).url = `${runURL}?days=${encodeURIComponent(h)}`;
+      boxes(w);
+    } else {
+      const row = w.addStack(); row.size = new Size(W, lines * S.M); row.spacing = 0; row.topAlignContent();
+      const key = row.addStack(); key.layoutVertically(); key.size = new Size(W - perLine * S.M, lines * S.M);
+      key.url = `${runURL}?days=${encodeURIComponent(h)}`;
+      S.gCell(key, { text: h, w: W - perLine * S.M, font: S.F.key }, S.M);
+      S.gCell(key, { text: count, w: W - perLine * S.M }, S.M);
+      key.addSpacer();
+      boxes(row);
+    }
+    if (j < n - 1) w.addSpacer(gap);
+  });
+  if (footer) {
     w.addSpacer();   // "Today" sits at the bottom
     const today = habits.filter(h => isDone(data, h, habitNow())).length;
     S.gRow(w, W, [{ text: `Today ${today} of ${habits.length}` }]);
