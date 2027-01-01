@@ -635,10 +635,10 @@ async function runInner(file, opts) {
   await run("today.js", { inApp: true });
   for (const family of ["small", "medium", "large", "accessoryInline"]) await run("tracker.js", { family });
   await run("tracker.js", { family: "large", expect: {
-    "a header, then each habit's name and days over its 28 squares in two rows, then today": ({ text }) => {
+    "each habit's name and days beside its boxes, 14 to a line, then today at the bottom": ({ text }) => {
       const l = text.split("\n");
-      return /^Habits\s+■\s+4 weeks$/.test(l[0]) && /^Anki\s+\d+ days?$/.test(l[1]) && (l[2].match(/[■□]/g) || []).length === 28
-        && /^Gratitude/.test(l[7]) && /^Today \d of 4$/.test(l[l.length - 1]);
+      return /^Anki$/.test(l[0]) && /^\d+ days?\s+[■□ ]+$/.test(l[1]) && (l[1].match(/[■□]/g) || []).length % 14 === 0
+        && /^Gratitude/.test(l[6]) && /^Today \d of 4$/.test(l[l.length - 1]);
     },
     "a habit's name fixes earlier days, its squares tick today, the header opens the history": ({ widget }) => {
       const all = n => [n, ...(n.children || []).flatMap(all)];
@@ -646,6 +646,7 @@ async function runInner(file, opts) {
       return urls.some(u => u.endsWith("?days=Anki")) && urls.some(u => u.endsWith("?habit=Anki")) && urls.some(u => u.endsWith("?history=1"));
     },
   }, note: "all habits" });
+  await run("tracker.js", { family: "medium", expect: { "medium fits all four habits": ({ text }) => /Gratitude/.test(text) }, note: "four habits" });
   await run("tracker.js", { family: "medium", param: "meditate, Anki, nope", expect: {
     "the Parameter picks habits and their order": ({ text }) => { const l = text.split("\n"); return /^Meditate/.test(l[0]) && /^Anki/.test(l[2]) && l.length === 4; },
   }, note: "chosen habits" });
@@ -671,15 +672,17 @@ async function runInner(file, opts) {
   {
     const noon = new Date(); noon.setHours(12, 0, 0, 0);
     const k = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const old = new Date(noon); old.setDate(old.getDate() - 27);
+    const old = new Date(noon); old.setDate(old.getDate() - 13);
     const seeded = files["/docs/habit-grid.json"];
     files["/docs/habit-grid.json"] = JSON.stringify({ Anki: [k(noon), k(old)] });
     for (const family of ["small", "medium", "large"]) await run("tracker.js", { family, clock: noon, expect: {
-      "oldest first, today last: the first and last squares are filled, the count says 2": ({ text }) => {
-        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x)), sq = l[i + 1].replace(/\s/g, "");
-        return /2 days$/.test(l[i]) && sq.length === 28 && sq[0] === "■" && sq[27] === "■" && !sq.slice(1, 27).includes("■");
+      "oldest first, today last: today is the last box, 13 days back the 14th from the end, the count says 2": ({ text }) => {
+        const l = text.split("\n"), i = l.findIndex(x => /^Anki/.test(x));
+        const line = family === "small" ? l[i + 1] : l[i + 1], sq = line.replace(/[^■□]/g, "");
+        const countLine = family === "small" ? l[i] : l[i + 1];
+        return /2 days/.test(countLine) && sq.length % 7 === 0 && sq.length >= 14 && sq[sq.length - 1] === "■" && sq[sq.length - 14] === "■" && (sq.match(/■/g) || []).length === 2;
       },
-    }, note: "28 days" });
+    }, note: "order" });
     files["/docs/habit-grid.json"] = seeded;
   }
   await run("tracker.js", { family: "medium", param: "Nope", expect: { "an unknown habit says so": ({ text }) => /No habit called Nope/.test(text) }, note: "unknown habit" });

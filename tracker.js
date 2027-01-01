@@ -1,11 +1,12 @@
 const S = importModule("swiss");
 const H = importModule("lib-habits");
 
-// "Tracker": every habit's last 28 days, in the style of an activity log (drawLog in lib-habits.js):
-// each habit's name and how many of the 28 days it was done, then its squares, oldest first, today last.
-// Large fits 5 habits, medium 4, small 3. Put habit names in the widget's Parameter (Edit Widget),
-// comma-separated ("Anki, Meditate"), to choose which and in what order; empty = every habit in HABITS.
-// Taps: a habit's squares tick today, its name fixes earlier days, the header opens the history (running
+// "Tracker": every habit's recent days (drawLog in lib-habits.js): the overview's boxes, two weeks to a
+// line, oldest first, today last, with the habit's name and how many of those days it was done.
+// Large fits up to 9 habits (as many lines each as fit, up to 12 weeks), medium 4, small 2.
+// Put habit names in the widget's Parameter (Edit Widget), comma-separated ("Anki, Meditate"), to choose
+// which and in what order; empty = every habit in HABITS.
+// Taps: a habit's boxes tick today, its name fixes earlier days, the rest of the widget opens the history (running
 // the script in the app opens it too: every habit back to its first tick, in three views).
 function build(data) {
   const w = S.widget();
@@ -16,7 +17,7 @@ function build(data) {
     return S.finish(w);
   }
   const run = URLScheme.forRunningScript();
-  if (!g.large) w.url = `${run}?history=1`;   // no header on small and medium: the widget's edges open the history
+  w.url = `${run}?history=1`;   // the widget's edges open the history
   H.drawLog(w, g, data, named.length ? named : H.HABITS, run);
   return g.large ? S.refresh(w) : S.finish(w);   // large: drawLog already pushed "Today" to the bottom
 }
