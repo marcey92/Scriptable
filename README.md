@@ -15,6 +15,8 @@ Scriptable widgets for iOS in one fixed style, like a station departure board: e
 | `lib-calendar.js`, `lib-habits.js`, `lib-now.js`, `lib-weather.js`, `lib-reminders.js` | The calendar, habit, Inbox, weather and reminders logic, shared by the widgets that show them. Not widgets | |
 | `update.js` | Pulls the latest scripts from this repo | Run in the app |
 
+Every Home Screen widget also fills the iPhone's **extra-large** size (iOS 27, 4 × 6 icons): `S.grid` counts any family starting `extraLarge` as large and two icon rows taller (550 pt on a 393 × 852 screen). The tracker then shows 140 days per habit. The exact family name Scriptable reports isn't confirmed yet.
+
 ## The style lives in one file
 
 Every widget starts with `importModule("swiss")`. Colours, type, margins, the grid, the sign and the box all come from `swiss.js`, so a change there reaches every widget. A new widget should build itself from `S.board` (a widget opened by its sign), `S.gRow`, `S.box` and `S.finish` and add no colours or sizes of its own.

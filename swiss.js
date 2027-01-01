@@ -59,11 +59,14 @@ S.WIDGET_W = {
 S.grid = (as) => {
   const s = Device.screenSize(), k = `${Math.min(s.width, s.height)}x${Math.max(s.width, s.height)}`;
   const family = as || config.widgetFamily || "medium";
-  const large = family === "large" || family === "extraLarge", small = family === "small";
+  // the iPhone's extra-large widget (iOS 27, 4 x 6 icons): as wide as large, two icon rows taller. Its
+  // family name in Scriptable isn't confirmed, so anything starting "extraLarge" counts.
+  const xl = /^extraLarge/.test(family);
+  const large = family === "large" || xl, small = family === "small";
   const [h, hLarge] = S.WIDGET_H[k] || [141, 311];
   const W = (small ? h : S.WIDGET_W[k] || 292) - S.G_PAD[1] - S.G_PAD[3];   // a small widget is square
-  const H = (large ? hLarge : h) - S.G_PAD[0] - S.G_PAD[2];
-  return { large, small, W, H, rows: Math.floor(H / S.M) };
+  const H = (xl ? 2 * hLarge - h : large ? hLarge : h) - S.G_PAD[0] - S.G_PAD[2];   // 393x852: 550 pt
+  return { large, xl, small, W, H, rows: Math.floor(H / S.M) };
 };
 // a widget set on the grid, opened by its name as a station sign (the overview's look):
 //   [Weather]  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  London · UV 5
