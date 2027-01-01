@@ -147,7 +147,7 @@ async function runInner(file, opts) {
     WebView: class {
       async loadHTML(h) { web.html = h; }
       // the page stays up until its taps are handed over, then closes
-      present() { web.shown = true; return new Promise(r => { this.close = r; if (!(opts.webTaps || []).length) setTimeout(r, 0); }); }
+      present() { web.shown = true; return new Promise(r => { this.close = r; setTimeout(r, 0); }); }
       async evaluateJavaScript(js, cb) {
         web.evaluated = js;
         const taps = (opts.webTaps || []).splice(0);
@@ -682,9 +682,8 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = JSON.stringify({ Meditate: [oldKey] });
     await run("tracker.js", { inApp: true, webTaps: [`scriptable-habit://toggle?h=Anki&d=${oldKey}`, `scriptable-habit://toggle?h=Meditate&d=${oldKey}`], expect: {
       "running it in the app opens the history page with every habit and its ticks": ({ web }) => web.shown && web.html.includes('"Gratitude"') && web.html.includes(oldKey),
-      "the history page is one scrolling table of tappable squares, no view tabs": ({ web }) => web.html.includes('class="wrap"') && web.html.includes("button") && web.html.includes("onclick=\"tap(this)\"") && !web.html.includes("Months"),
-      "the script collects the page's taps through its outbox": ({ web }) => web.evaluated === "__next(completion)",
-      "a tap on a day 75 days back ticks or unticks that day": ({ files }) => { const d = JSON.parse(files["/docs/habit-grid.json"]); return d.Anki.includes(oldKey) && !d.Meditate.includes(oldKey); },
+      "the history page is one scrolling table, view only: no buttons, nothing sent back": ({ web }) => web.html.includes('class="wrap"') && !web.html.includes("<button") && !web.html.includes("scriptable-habit://") && !web.html.includes("Months"),
+      "nothing from the page is saved": ({ files }) => { const d = JSON.parse(files["/docs/habit-grid.json"]); return !(d.Anki || []).includes(oldKey) && d.Meditate.includes(oldKey); },
     }, note: "history" });
     files["/docs/habit-grid.json"] = before;
   }
@@ -734,11 +733,12 @@ async function runInner(file, opts) {
       "the tick menu asks the dose too, and lists it": ({ sheetLabels }) => db().__doses.Vyvanse[k] === 40 && sheetLabels.includes("✓ Vyvanse 40 mg"),
     }, note: "dose from the menu" });
     await run("tracker.js", { inApp: true, clock: noon, webTaps: [`scriptable-habit://dose?h=Vyvanse&d=${k}&v=60`], expect: {
-      "the history page can set a dose": () => db().__doses.Vyvanse[k] === 60 && db().Vyvanse.includes(k),
+      "the history page can't change anything": () => db().__doses.Vyvanse[k] !== 60,
     }, note: "dose from the history" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Coffee" }, sheets: [1], expect: {
       "coffee asks how many and saves 2 times": ({ sheetLabels }) => db().__doses.Coffee[k] === 2 && sheetLabels.slice(0, 2).join() === "1 time,2 times",
     }, note: "coffee" });
+    { const d = db(); d.__doses.Vyvanse[k] = 60; if (!d.Vyvanse.includes(k)) d.Vyvanse.push(k); files["/docs/habit-grid.json"] = JSON.stringify(d); }
     await run("tracker.js", { family: "large", clock: noon, expect: {
       "the boxes show the amount: 60 mg of Vyvanse is 6, 2 coffees is 2": ({ widget }) => {
         const imgs = []; const all = n => { if (n.image) imgs.push(n.image.drawn); (n.children || []).forEach(all); }; all(widget);
