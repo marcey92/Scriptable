@@ -3,7 +3,7 @@
 const S = importModule("swiss");
 
 // every habit tracked: the tracker widget and the tick menus show them all
-const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
+const HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude", "Exercise"];
 // the selection the overview shows (keep it to about four: the overview's calendar and Inbox share its rows)
 const OVERVIEW_HABITS = ["Anki", "Cold shower", "Meditate", "Gratitude"];
 
