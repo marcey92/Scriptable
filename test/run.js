@@ -218,7 +218,7 @@ async function runInner(file, opts) {
     const issues = [];
     if (widget) {
       check(widget, issues);
-      const m = { small: 126, medium: 126, large: 322 }[opts.family];   // 393x852 widget heights minus padding
+      const m = { small: 126, medium: 126, large: 322, extraLargePortrait: 518 }[opts.family];   // xl: 2 x 354 - 158, minus padding and the 2 pt margin   // 393x852 widget heights minus padding
       if (m && height(widget) > m + 0.01) issues.push(`content is ${height(widget)} tall, slot allows about ${m}`);
     } else if (!opts.inApp) issues.push("no widget was set");
     console.log(`\n${issues.length ? "FAIL" : "ok  "} ${label}`);
@@ -685,6 +685,12 @@ async function runInner(file, opts) {
     files["/docs/habit-grid.json"] = seeded;
   }
   await run("tracker.js", { family: "medium", param: "Nope", expect: { "an unknown habit says so": ({ text }) => /No habit called Nope/.test(text) }, note: "unknown habit" });
+  // the iPhone's extra-large size (iOS 27): every Home Screen widget fills the taller slot
+  for (const file of ["overview.js", "tracker.js", "weather.js", "hermes.js", "reminders.js", "today.js", "quotes.js"])
+    await run(file, { family: "extraLargePortrait", token: "tok", feeds: {}, note: "extra large" });
+  await run("tracker.js", { family: "extraLargePortrait", expect: {
+    "extra large: more lines than large": ({ text }) => (text.split("\n")[1].match(/[■□]/g) || []).length > 80,
+  }, note: "extra large days" });
   await run("update.js", { inApp: true });
   console.log(`\n${failures ? failures + " failing" : "all passing"}`);
   process.exit(failures ? 1 : 0);
