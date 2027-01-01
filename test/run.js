@@ -708,7 +708,7 @@ async function runInner(file, opts) {
       "Other… takes a typed dose": () => db().__doses.Vyvanse[k] === 45 && db().Vyvanse.filter(x => x === k).length === 1,
     }, note: "typed dose" });
     await run("tracker.js", { family: "large", clock: noon, expect: {
-      "the tracker shows the latest dose": ({ text }) => /^Vyvanse\s+1 day · 45 mg$/m.test(text),
+      "the tracker shows days only": ({ text }) => /^Vyvanse\s+1 day$/m.test(text),
     }, note: "dose line" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Vyvanse" }, sheets: [9], expect: {
       "the choices now start with the last dose, then Not taken unticks": ({ sheetLabels }) => /^✓ 45 mg$/.test(sheetLabels[0]) && !db().Vyvanse.includes(k) && db().__doses.Vyvanse[k] === undefined,
@@ -728,7 +728,7 @@ async function runInner(file, opts) {
         const last = a => a.slice(-2).join(" ");
         return imgs.some(a => last(a) === "■ 6") && imgs.some(a => last(a) === "■ 2");
       },
-      "coffee's line says cups": ({ text }) => /^Coffee\s+1 day · 2 cups$/m.test(text),
+      "coffee's line says days only": ({ text }) => /^Coffee\s+1 day$/m.test(text),
     }, note: "amounts in boxes" });
     await run("tracker.js", { inApp: true, clock: noon, query: { habit: "Sleep aid" }, sheets: [0], expect: {
       "sleep aid asks how many": () => db().__doses["Sleep aid"][k] === 1,
